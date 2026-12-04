@@ -138,6 +138,8 @@ The `id` is used for direct selection. Use the `implementation` URL parameter to
 ?example=test/testpimp&implementation=compact
 ```
 
+The requested implementation applies only to the example named by `example`. If that ID is unavailable, the example's declared default (or its first implementation) is used. Changing examples clears the request; each example retains its own selected implementation.
+
 The normal `autorun` setting also applies when loading an implementation directly.
 
 ## Extensions and Features

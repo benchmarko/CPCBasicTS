@@ -72,6 +72,18 @@ QUnit.module("Model: Properties", function (hooks) {
 		model.setProperty("example", "example2");
 		assert.strictEqual(changes, 1, "changed property");
 	});
+
+	QUnit.test("changing examples clears the requested implementation", function (assert) {
+		const model = that.model;
+
+		model.setProperty("implementation", "compact");
+		model.setProperty("example", "example2");
+		assert.strictEqual(model.getAllProperties().implementation, "");
+
+		model.setProperty("implementation", "extended");
+		model.setProperty("example", "example2");
+		assert.strictEqual(model.getAllProperties().implementation, "extended");
+	});
 });
 
 

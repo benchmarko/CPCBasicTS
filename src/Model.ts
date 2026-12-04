@@ -24,8 +24,13 @@ export class Model implements IModel {
 		const previousValue = this.config[property] as ConfigType[keyof ConfigType] | undefined;
 
 		(this.config as Record<string, ConfigType[keyof ConfigType]>)[property] = value;
-		if (value !== previousValue && this.propertyChangeCallback) {
-			this.propertyChangeCallback();
+		if (value !== previousValue) {
+			if (property === "example" && this.config.implementation) {
+				this.config.implementation = "";
+			}
+			if (this.propertyChangeCallback) {
+				this.propertyChangeCallback();
+			}
 		}
 	}
 	setPropertyChangeCallback(callback: (() => void) | undefined): void {

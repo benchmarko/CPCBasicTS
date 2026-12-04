@@ -41,9 +41,11 @@ extending it.
 `cpcBasic.addItem` accepts the multiple-implementation form documented in the
 repository README and `src/Interfaces.ts`. `src/Core.ts` normalizes entries
 and selects the declared default or requested implementation. The BASIC UI
-has a selector; the `implementation` URL/config value selects an implementation
-for direct loading. Keep a single catalog example and store its variants on the
-example entry; do not make each variant a separate catalog choice. Switching
+has a selector; the `implementation` URL/config value applies only to the example
+named by `example`, and is cleared when switching examples. An unavailable ID
+falls back to the declared default or first implementation. Keep a single
+catalog example and store its variants on the example entry; do not make each
+variant a separate catalog choice. Switching
 the picker saves edits to the current implementation and changes the source
 without treating undo/redo as history across variants. Picker switching does
 not automatically run the new source; autorun applies on direct example
