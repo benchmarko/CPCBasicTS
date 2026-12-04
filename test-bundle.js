@@ -9879,8 +9879,13 @@
 	  setProperty(property, value) {
 	    const previousValue = this.config[property];
 	    this.config[property] = value;
-	    if (value !== previousValue && this.propertyChangeCallback) {
-	      this.propertyChangeCallback();
+	    if (value !== previousValue) {
+	      if (property === "example" && this.config.implementation) {
+	        this.config.implementation = "";
+	      }
+	      if (this.propertyChangeCallback) {
+	        this.propertyChangeCallback();
+	      }
 	    }
 	  }
 	  setPropertyChangeCallback(callback) {
@@ -9971,8 +9976,8 @@
 	            script: this.prepareInput(implementation.source)
 	          }));
 	          example.implementations = implementations;
-	          const requestedImplementation = this.model.getAllProperties().implementation;
-	          const defaultImplementation = Core.getDefaultImplementation(implementations, requestedImplementation || input.defaultImplementation);
+	          const properties = this.model.getAllProperties(), requestedImplementation = properties.example === key ? properties.implementation : "";
+	          const defaultImplementation = Core.getDefaultImplementation(implementations, requestedImplementation, input.defaultImplementation);
 	          example.implementation = defaultImplementation.id;
 	          example.script = defaultImplementation.script;
 	        } else {
@@ -10031,10 +10036,10 @@
 	    }
 	    return inputString;
 	  }
-	  static getDefaultImplementation(implementations, defaultId) {
-	    const implementation = defaultId ? implementations.find((item) => item.id === defaultId) : implementations[0];
+	  static getDefaultImplementation(implementations, requestedId, defaultId) {
+	    const implementation = requestedId && implementations.find((item) => item.id === requestedId) || defaultId && implementations.find((item) => item.id === defaultId) || implementations[0];
 	    if (!implementation) {
-	      throw new Error("addItem: no implementations supplied or default implementation not found");
+	      throw new Error("addItem: no implementations supplied");
 	    }
 	    return implementation;
 	  }
@@ -29183,6 +29188,21 @@
 	    ]);
 	    assert.strictEqual(model.getExample("original").script, "10 PRINT 2");
 	  });
+	  QUnit.test("implementation requests are scoped to their example and fall back to its default", function(assert) {
+	    const host = createController(), model = host.core.getModel(), implementations = [
+	      { id: "extended", title: "Extended", source: "10 PRINT 1" },
+	      { id: "compact", title: "10-line", source: "10 PRINT 2" }
+	    ];
+	    model.setProperty("implementation", "compact");
+	    model.setExample({ key: "other", title: "Other", meta: "", loaded: true });
+	    host.core.addItem("other", { defaultImplementation: "extended", implementations });
+	    assert.strictEqual(model.getExample("other").implementation, "extended");
+	    host.core.addItem("original", { defaultImplementation: "extended", implementations });
+	    assert.strictEqual(model.getExample("original").implementation, "compact");
+	    model.setProperty("implementation", "missing");
+	    host.core.addItem("original", { defaultImplementation: "extended", implementations });
+	    assert.strictEqual(model.getExample("original").implementation, "extended");
+	  });
 	  QUnit.test("execution uses owned source without changing the selected example", function(assert) {
 	    const host = createController(), source = '10 PRINT "EDITED":END';
 	    assert.strictEqual(host.controller.getInputText(), "");
@@ -33561,6 +33581,15 @@
 	    assert.strictEqual(changes, 0, "unchanged property");
 	    model.setProperty("example", "example2");
 	    assert.strictEqual(changes, 1, "changed property");
+	  });
+	  QUnit.test("changing examples clears the requested implementation", function(assert) {
+	    const model = that.model;
+	    model.setProperty("implementation", "compact");
+	    model.setProperty("example", "example2");
+	    assert.strictEqual(model.getAllProperties().implementation, "");
+	    model.setProperty("implementation", "extended");
+	    model.setProperty("example", "example2");
+	    assert.strictEqual(model.getAllProperties().implementation, "extended");
 	  });
 	});
 	QUnit.module("Model: Databases", function(hooks) {
@@ -38299,9 +38328,9 @@
 	        id: implementation.id,
 	        title: implementation.title,
 	        script: this.prepareImplementationInput(implementation.source)
-	      })), defaultImplementation = implementationInput.defaultImplementation ? implementations.find((implementation) => implementation.id === implementationInput.defaultImplementation) : implementations[0];
+	      })), defaultImplementation = implementationInput.defaultImplementation && implementations.find((implementation) => implementation.id === implementationInput.defaultImplementation) || implementations[0];
 	      if (!defaultImplementation) {
-	        throw new Error("addItem: no implementations supplied or default implementation not found");
+	        throw new Error("addItem: no implementations supplied");
 	      }
 	      const example = _cpcBasic.model.getExample(key);
 	      example.key = key;

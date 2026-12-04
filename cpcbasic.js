@@ -620,8 +620,13 @@
 	  setProperty(property, value) {
 	    const previousValue = this.config[property];
 	    this.config[property] = value;
-	    if (value !== previousValue && this.propertyChangeCallback) {
-	      this.propertyChangeCallback();
+	    if (value !== previousValue) {
+	      if (property === "example" && this.config.implementation) {
+	        this.config.implementation = "";
+	      }
+	      if (this.propertyChangeCallback) {
+	        this.propertyChangeCallback();
+	      }
 	    }
 	  }
 	  setPropertyChangeCallback(callback) {
@@ -712,8 +717,8 @@
 	            script: this.prepareInput(implementation.source)
 	          }));
 	          example.implementations = implementations;
-	          const requestedImplementation = this.model.getAllProperties().implementation;
-	          const defaultImplementation = Core.getDefaultImplementation(implementations, requestedImplementation || input.defaultImplementation);
+	          const properties = this.model.getAllProperties(), requestedImplementation = properties.example === key ? properties.implementation : "";
+	          const defaultImplementation = Core.getDefaultImplementation(implementations, requestedImplementation, input.defaultImplementation);
 	          example.implementation = defaultImplementation.id;
 	          example.script = defaultImplementation.script;
 	        } else {
@@ -772,10 +777,10 @@
 	    }
 	    return inputString;
 	  }
-	  static getDefaultImplementation(implementations, defaultId) {
-	    const implementation = defaultId ? implementations.find((item) => item.id === defaultId) : implementations[0];
+	  static getDefaultImplementation(implementations, requestedId, defaultId) {
+	    const implementation = requestedId && implementations.find((item) => item.id === requestedId) || defaultId && implementations.find((item) => item.id === defaultId) || implementations[0];
 	    if (!implementation) {
-	      throw new Error("addItem: no implementations supplied or default implementation not found");
+	      throw new Error("addItem: no implementations supplied");
 	    }
 	    return implementation;
 	  }

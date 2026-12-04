@@ -104,8 +104,9 @@ export class Core implements ICore {
 					script: this.prepareInput(implementation.source)
 				}));
 				example.implementations = implementations;
-				const requestedImplementation = this.model.getAllProperties().implementation;
-				const defaultImplementation = Core.getDefaultImplementation(implementations, requestedImplementation || input.defaultImplementation);
+				const properties = this.model.getAllProperties(),
+					requestedImplementation = properties.example === key ? properties.implementation : "";
+				const defaultImplementation = Core.getDefaultImplementation(implementations, requestedImplementation, input.defaultImplementation);
 				example.implementation = defaultImplementation.id;
 				example.script = defaultImplementation.script;
 			} else {
@@ -125,10 +126,12 @@ export class Core implements ICore {
 		return inputString;
 	}
 
-	private static getDefaultImplementation(implementations: ExampleImplementation[], defaultId?: string): ExampleImplementation {
-		const implementation = defaultId ? implementations.find((item) => item.id === defaultId) : implementations[0];
+	private static getDefaultImplementation(implementations: ExampleImplementation[], requestedId?: string, defaultId?: string): ExampleImplementation {
+		const implementation = (requestedId && implementations.find((item) => item.id === requestedId)) ||
+			(defaultId && implementations.find((item) => item.id === defaultId)) ||
+			implementations[0];
 		if (!implementation) {
-			throw new Error("addItem: no implementations supplied or default implementation not found");
+			throw new Error("addItem: no implementations supplied");
 		}
 		return implementation;
 	}

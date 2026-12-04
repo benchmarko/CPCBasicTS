@@ -373,10 +373,10 @@ class cpcBasic {
 				title: implementation.title,
 				script: this.prepareImplementationInput(implementation.source)
 			})),
-				defaultImplementation = implementationInput.defaultImplementation ? implementations.find((implementation) => implementation.id === implementationInput.defaultImplementation) : implementations[0];
+				defaultImplementation = (implementationInput.defaultImplementation && implementations.find((implementation) => implementation.id === implementationInput.defaultImplementation)) || implementations[0];
 
 			if (!defaultImplementation) {
-				throw new Error("addItem: no implementations supplied or default implementation not found");
+				throw new Error("addItem: no implementations supplied");
 			}
 			const example = cpcBasic.model.getExample(key);
 

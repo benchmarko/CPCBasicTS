@@ -839,6 +839,27 @@ QUnit.module("Controller0", function (hooks) {
 		assert.strictEqual(model.getExample("original").script, "10 PRINT 2");
 	});
 
+	QUnit.test("implementation requests are scoped to their example and fall back to its default", function (assert) {
+		const host = createController(),
+			model = host.core.getModel(),
+			implementations = [
+				{ id: "extended", title: "Extended", source: "10 PRINT 1" },
+				{ id: "compact", title: "10-line", source: "10 PRINT 2" }
+			];
+
+		model.setProperty("implementation", "compact");
+		model.setExample({ key: "other", title: "Other", meta: "", loaded: true });
+		host.core.addItem("other", { defaultImplementation: "extended", implementations });
+		assert.strictEqual(model.getExample("other").implementation, "extended");
+
+		host.core.addItem("original", { defaultImplementation: "extended", implementations });
+		assert.strictEqual(model.getExample("original").implementation, "compact");
+
+		model.setProperty("implementation", "missing");
+		host.core.addItem("original", { defaultImplementation: "extended", implementations });
+		assert.strictEqual(model.getExample("original").implementation, "extended");
+	});
+
 	QUnit.test("execution uses owned source without changing the selected example", function (assert) {
 		const host = createController(),
 			source = '10 PRINT "EDITED":END';
