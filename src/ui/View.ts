@@ -5,6 +5,9 @@
 
 import { ViewID } from "./UiConstants";
 import { UiUtils } from "./UiUtils";
+import { javascript } from "@codemirror/lang-javascript";
+import { basicLanguage } from "./BasicLanguage";
+import { Editor } from "./Editor";
 
 export interface SelectOptionElement { // similar to HtmlOptionElement
 	value: string,
@@ -24,6 +27,7 @@ export type PointerEventNamesType = Record<"down"|"move"|"up"|"cancel"|"out"|"ty
 
 export class View {
 	private static myDocument?: Document;
+	private readonly areaEditors = new Map<ViewID, Editor>();
 
 	static setDocument(doc: Document) {
 		View.myDocument = doc;
@@ -76,8 +80,44 @@ export class View {
 			if (element.className.indexOf(displayVisible) < 0) {
 				this.toggleClass(id, displayVisible);
 			}
+			if (id === ViewID.inputArea) {
+				this.refreshAreaEditor(ViewID.inputText);
+			} else if (id === ViewID.outputArea) {
+				this.refreshAreaEditor(ViewID.outputText);
+			}
 		}
 
+		return this;
+	}
+
+	initializeCodeEditors(): this {
+		if (!this.areaEditors.has(ViewID.inputText)) {
+			this.areaEditors.set(ViewID.inputText, new Editor({
+				parent: View.getElementById1(ViewID.inputText),
+				language: basicLanguage(),
+				onChange: () => undefined
+			}));
+			this.areaEditors.set(ViewID.outputText, new Editor({
+				parent: View.getElementById1(ViewID.outputText),
+				language: javascript(),
+				placeholder: "Use input field, press 'Run'",
+				onChange: () => undefined
+			}));
+		}
+		return this;
+	}
+
+	setEditorChangeHandler(id: ViewID, handler: (isProgrammatic: boolean) => void): this {
+		const editor = this.areaEditors.get(id);
+		if (!editor) {
+			throw new Error("No CodeMirror editor initialized for " + id);
+		}
+		editor.setOnChange(handler);
+		return this;
+	}
+
+	refreshAreaEditor(id: ViewID): this {
+		this.areaEditors.get(id)?.refresh();
 		return this;
 	}
 
@@ -102,15 +142,25 @@ export class View {
 	}
 
 	getAreaValue(id: ViewID): string { // eslint-disable-line class-methods-use-this
-		const element = View.getElementByIdAs<HTMLTextAreaElement>(id);
-
-		return element.value;
+		const editor = this.areaEditors.get(id);
+		return editor ? editor.getValue() : this.getTextArea(id).value;
 	}
 	setAreaValue(id: ViewID, value: string): this {
-		const element = View.getElementByIdAs<HTMLTextAreaElement>(id);
-
-		element.value = value;
+		const editor = this.areaEditors.get(id);
+		if (editor) {
+			editor.setValue(value);
+		} else {
+			this.getTextArea(id).value = value;
+		}
 		return this;
+	}
+
+	private getTextArea(id: ViewID): HTMLTextAreaElement {
+		const element = View.getElementById1(id);
+		if (element.tagName !== "TEXTAREA") {
+			throw new Error("No CodeMirror editor initialized for " + id);
+		}
+		return element as HTMLTextAreaElement;
 	}
 
 	getInputValue(id: ViewID): string { // eslint-disable-line class-methods-use-this
@@ -306,7 +356,12 @@ export class View {
 	}
 
 	setAreaSelection(id: ViewID, pos: number, endPos: number): this {
-		const element = View.getElementByIdAs<HTMLTextAreaElement>(id);
+		const editor = this.areaEditors.get(id);
+		if (editor) {
+			editor.setSelection(pos, endPos);
+			return this;
+		}
+		const element = this.getTextArea(id);
 
 		if (element.selectionStart !== undefined) {
 			if (element.setSelectionRange !== undefined) {

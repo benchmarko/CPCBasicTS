@@ -3,6 +3,7 @@
 
 import "./BasicFormatter.qunit";
 import "./BasicLexer.qunit";
+import "./BasicLanguage.qunit";
 import "./BasicParser.qunit";
 import "./BasicTokenizer.qunit";
 import "./BrowserHost.qunit";

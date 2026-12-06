@@ -62,6 +62,7 @@ export class UI implements IUI {
 
 		const controllerOptions: ControllerOptions = {};
 
+		this.view.initializeCodeEditors();
 		this.controller = new Controller(engine, this.view, controllerOptions);
 		this.controller.onDatabaseSelectChange(); // trigger loading example
 	}

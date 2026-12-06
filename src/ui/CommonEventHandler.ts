@@ -224,10 +224,6 @@ export class CommonEventHandler implements EventListenerObject {
 		this.controller.setOutputText("");
 	}
 
-	private onOutputTextChange(): void {
-		this.controller.setOutputText(this.view.getAreaValue(ViewID.outputText));
-	}
-
 	private onUndoButtonClick() {
 		const input = this.controller.undoStackElement();
 
@@ -665,10 +661,6 @@ export class CommonEventHandler implements EventListenerObject {
 						viewType: "checked",
 						property: ModelPropID.dragElements,
 						func: this.onDragElementsInputChange
-					},
-					{
-						id: ViewID.outputText,
-						func: this.onOutputTextChange
 					},
 					{
 						id: ViewID.paletteSelect,

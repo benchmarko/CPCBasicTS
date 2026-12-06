@@ -1,4 +1,5 @@
 import esbuild from "rollup-plugin-esbuild";
+import { nodeResolve } from "@rollup/plugin-node-resolve";
 
 const intentionalEvalSources = [
 	"src/node/NodeUtils.ts",
@@ -26,6 +27,7 @@ const createConfig = ({ input, file, format, name, external = [], globals = {}, 
 		}
 	},
 	plugins: [
+		nodeResolve(),
 		esbuild({
 			include: /src\/.*\.ts$/,
 			target: "es2020",

@@ -20,7 +20,7 @@ CPCBasicTS is based on the JavaScript version [CPCBasic](https://github.com/benc
 - Import programs via drag&drop, tokenized BASIC and ASCII, also from DSK/ZIP files
 - Lots of memory
 - Runs locally without installation and without a server, even on mobile devices
-- HTML5/TypeScript/JavaScript without external libraries
+- HTML5/TypeScript/JavaScript
 
 [![A sample with cpcbasic](https://benchmarko.github.io/CPCBasicTS/img/cpcbasic.gif)](https://benchmarko.github.io/CPCBasicTS/?example=cpcbasic)
 
@@ -402,5 +402,8 @@ The [test overview](https://benchmarko.github.io/CPCBasicTS/test/index.html) lin
 - [BM Benchmark Suite](https://github.com/benchmarko/BMbench) - A collection of simple benchmarks in various programming languages
 
 - [Locomotive Software](https://www.cpcwiki.eu/index.php/Locomotive_Software) - The developer of CPCs BASIC and operating system
+
+- [CodeMirror](https://codemirror.net/) code editor used for the CPCBasicTS UI -
+[Source code](https://code.haverbeke.berlin/codemirror/dev/)
 
 ### **mv, 08/2022**

@@ -220,6 +220,11 @@ export class Controller implements IController {
 		if (model.getAllProperties().dragElements) {
 			this.fnDragElementsActive(true);
 		}
+		this.view.setEditorChangeHandler(ViewID.outputText, (isProgrammatic) => {
+			if (!isProgrammatic) {
+				this.setOutputText(this.view.getAreaValue(ViewID.outputText));
+			}
+		});
 	}
 
 	private getStorage() {
