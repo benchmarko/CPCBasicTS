@@ -8,6 +8,27 @@ textarea {
 font-family: monospace;
 }
 
+.codeEditor {
+	width: 80ch;
+	max-width: calc(100vw - 2em);
+	height: 225px;
+	min-width: 20ch;
+	min-height: 100px;
+	max-height: 90vh;
+	resize: both;
+	overflow: auto;
+	box-sizing: border-box;
+}
+
+.cm-editor {
+	height: 100%;
+	background-color: #ffffff;
+	width: 100%;
+	font-family: monospace;
+	font-size: 13px;
+	box-sizing: border-box;
+}
+
 .vertFlexBox {
 	float: left;
 	padding: 2px;

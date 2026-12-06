@@ -1,0 +1,31 @@
+import { basicLanguage } from "../ui/BasicLanguage";
+
+function getStyleAt(source: string, pos: number): string {
+	const tree = basicLanguage().parser.parse(source);
+	let style = "";
+
+	tree.iterate({
+		enter: (node) => {
+			if (node.from <= pos && pos < node.to) {
+				style = node.name;
+			}
+		}
+	});
+	return style;
+}
+
+QUnit.module("BasicLanguage", function () {
+	QUnit.test("a leading quote closes a string continued across a newline", function (assert) {
+		const source = '580 PRINT"\n"SPC(11);rn$(z):INPUT"Rufname :";rn$(z):rn$(z)=UPPER$(rn$(z)):';
+		assert.strictEqual(getStyleAt(source, source.indexOf("SPC")), "keyword");
+		assert.strictEqual(getStyleAt(source, source.indexOf("INPUT")), "keyword");
+		assert.strictEqual(getStyleAt(source, source.indexOf("Rufname")), "string");
+	});
+
+	QUnit.test("a line number ends an unterminated string at the previous newline", function (assert) {
+		const source = '330 PRINT"P - FILL (!Closed forms in 1 PEN only!)\n340 PRINT "FIRE 1: Command (DRAW or PLOT)"';
+		assert.strictEqual(getStyleAt(source, source.lastIndexOf("340")), "number");
+		assert.strictEqual(getStyleAt(source, source.lastIndexOf("PRINT")), "keyword");
+		assert.strictEqual(getStyleAt(source, source.indexOf("FIRE")), "string");
+	});
+});
