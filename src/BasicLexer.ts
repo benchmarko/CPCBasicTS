@@ -384,9 +384,7 @@ export class BasicLexer {
 		let out = "";
 
 		while (char === "\n") {
-			const char1 = this.testChar(1);
-
-			if (char1 !== "" && (char1 < "0" || char1 > "9")) { // heuristic: next char not a digit => continue with the (multiline) string
+			if (Utils.continuesStringAfterLf(this.testChar(1))) {
 				out += this.advanceWhile(char, BasicLexer.isNotQuotes);
 				char = this.getChar();
 			} else {

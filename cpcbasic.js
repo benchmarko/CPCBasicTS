@@ -14,7 +14,21 @@
 	    });
 	  }
 	  static escapeControlCharacters(input) {
-	    return input.replace(/([\x00-\x1f])/g, "$1");
+	    return _Utils.unicodeToControls(input).replace(/([\x00-\x1f])/g, "$1");
+	  }
+	  static controlsToUnicode(input) {
+	    return input.replace(/[\x00-\x1f\x80-\x9f]/g, function(char) {
+	      return String.fromCharCode(char.charCodeAt(0) + 256);
+	    });
+	  }
+	  static unicodeToControls(input) {
+	    return input.replace(/[\u0100-\u011f\u0180-\u019f]/g, function(char) {
+	      return String.fromCharCode(char.charCodeAt(0) - 256);
+	    });
+	  }
+	  // heuristic for an LF inside a string: if the next char is not a digit (line number), the (multiline) string continues
+	  static continuesStringAfterLf(nextChar) {
+	    return nextChar !== "" && (nextChar < "0" || nextChar > "9");
 	  }
 	  static dateFormat(d) {
 	    return d.getFullYear() + "/" + ("0" + (d.getMonth() + 1)).slice(-2) + "/" + ("0" + d.getDate()).slice(-2) + " " + ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2) + ":" + ("0" + d.getSeconds()).slice(-2) + "." + ("0" + d.getMilliseconds()).slice(-3);
@@ -2195,6 +2209,7 @@
 	    });
 	  }
 	  prepareAmsdosFile(name, data, meta) {
+	    data = Utils.unicodeToControls(data);
 	    if (meta.typeString === "A" || meta.typeString === "X" || meta.typeString === "Z") {
 	      return data;
 	    }
@@ -2324,6 +2339,50 @@
 	    }
 	    return ["\r\nDrive A: user  0\r\n\r\n", ...names.map((name) => name + "  "), "\r\n\r\n999K free\r\n\r\n"];
 	  }
+	  static isLineBreakInString(input, pos) {
+	    const lfPos = input.charAt(pos) === "\r" ? input.charAt(pos + 1) === "\n" ? pos + 1 : -1 : pos;
+	    if (lfPos < 0) {
+	      return true;
+	    }
+	    return Utils.continuesStringAfterLf(input.charAt(lfPos + 1));
+	  }
+	  static mapAsciiControlsToUnicode(input) {
+	    let output = "", inString = false, inComment = false, inData = false;
+	    for (let i = 0; i < input.length; i += 1) {
+	      const char = input.charAt(i);
+	      if ((char === "\r" || char === "\n") && !(inString && _FileHandler.isLineBreakInString(input, i))) {
+	        output += char;
+	        inString = false;
+	        inComment = false;
+	        inData = false;
+	      } else if (inComment) {
+	        output += Utils.controlsToUnicode(char);
+	      } else if (inString) {
+	        output += char === '"' ? char : Utils.controlsToUnicode(char);
+	        if (char === '"') {
+	          inString = false;
+	        }
+	      } else if (char === '"') {
+	        output += char;
+	        inString = true;
+	      } else if (char === "'" && !inData) {
+	        output += char;
+	        inComment = true;
+	      } else if (char === ":") {
+	        output += char;
+	        inData = false;
+	      } else {
+	        const wordStart = i === 0 || !/[A-Za-z0-9.$%!]/.test(input.charAt(i - 1)), dataMatch = wordStart && input.substring(i, i + 4).toUpperCase() === "DATA" && !/[A-Za-z0-9.$%!]/.test(input.charAt(i + 4)), remMatch = wordStart && input.substring(i, i + 3).toUpperCase() === "REM" && !/[A-Za-z0-9.$%!]/.test(input.charAt(i + 3));
+	        output += char;
+	        if (dataMatch) {
+	          inData = true;
+	        } else if (remMatch && !inData) {
+	          inComment = true;
+	        }
+	      }
+	    }
+	    return output;
+	  }
 	  static decodeStoredFile(input, options) {
 	    const result = _FileHandler.splitMeta(input), type = result.meta.typeString;
 	    let data = result.data;
@@ -2335,7 +2394,7 @@
 	    } else if (type === "P") {
 	      data = options.decodeTokenizedBasic(DiskImage.unOrProtectData(data));
 	    } else if (type === "A") {
-	      data = data.replace(/\x1a+$/, "");
+	      data = _FileHandler.mapAsciiControlsToUnicode(data.replace(/\x1a+$/, ""));
 	    } else if (type === "G") {
 	      data = _FileHandler.asmGena3Convert(data);
 	    } else if (type === "S") {
@@ -2443,8 +2502,6 @@
 	      meta.encoding
 	    ].join(";");
 	  }
-	  // eslint-disable-line no-control-regex
-	  // starting with (line) number, or 7 bit ASCII characters without control codes except \x1a=EOF
 	  processDskFile(data, name, imported) {
 	    try {
 	      const dsk = this.getDiskImage();
@@ -2516,12 +2573,12 @@
 	      if (header) {
 	        type = "H";
 	        data = data.substring(128);
-	      } else if (_FileHandler.reRegExpIsText.test(data)) {
-	        type = "A";
 	      } else if (Snapshot.testSnapIdent(data.substring(0, 8))) {
 	        type = "S";
 	      } else if (DiskImage.testDiskIdent(data.substring(0, 8))) {
 	        type = "X";
+	      } else {
+	        type = "A";
 	      }
 	    }
 	    switch (type) {
@@ -2590,7 +2647,6 @@
 	};
 	_FileHandler.metaIdent = "CPCBasic";
 	_FileHandler.defaultExtensions = ["", "bas", "bin"];
-	_FileHandler.reRegExpIsText = new RegExp(/^\d+ |^[\t\r\n\x1a\x20-\x7e]*$/);
 	let FileHandler = _FileHandler;
 
 	class NullCanvas {
@@ -2994,8 +3050,7 @@
 	  fnTryContinueString(char) {
 	    let out = "";
 	    while (char === "\n") {
-	      const char1 = this.testChar(1);
-	      if (char1 !== "" && (char1 < "0" || char1 > "9")) {
+	      if (Utils.continuesStringAfterLf(this.testChar(1))) {
 	        out += this.advanceWhile(char, BasicLexer.isNotQuotes);
 	        char = this.getChar();
 	      } else {
@@ -5063,13 +5118,8 @@
 	    name = name.substring(1);
 	    return "|" + name;
 	  }
-	  static fnControlsToUnicode(s) {
-	    return s.replace(/[\x00-\x1F\x80-\x9F]/g, function(ch) {
-	      return String.fromCharCode(ch.charCodeAt(0) + 256);
-	    });
-	  }
 	  fnStringUntilEol() {
-	    const out = BasicTokenizer.fnControlsToUnicode(this.input.substring(this.pos, this.lineEnd - 1));
+	    const out = Utils.controlsToUnicode(this.input.substring(this.pos, this.lineEnd - 1));
 	    this.pos = this.lineEnd;
 	    return out;
 	  }
@@ -5083,9 +5133,9 @@
 	    const closingQuotes = this.input.indexOf('"', this.pos);
 	    let out;
 	    if (closingQuotes < 0 || closingQuotes >= this.lineEnd) {
-	      out = BasicTokenizer.fnControlsToUnicode(this.fnStringUntilEol());
+	      out = Utils.controlsToUnicode(this.fnStringUntilEol());
 	    } else {
-	      out = BasicTokenizer.fnControlsToUnicode(this.input.substring(this.pos, closingQuotes + 1));
+	      out = Utils.controlsToUnicode(this.input.substring(this.pos, closingQuotes + 1));
 	      this.pos = closingQuotes + 1;
 	    }
 	    out = '"' + out;

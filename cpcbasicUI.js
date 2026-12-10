@@ -31771,6 +31771,8 @@
 	          }
 	          if (info1.indexOf("text/") >= 0 && info1.indexOf("text/x-basic") < 0) {
 	            type = "A";
+	          } else if (info1.indexOf("audio/") >= 0 || info1.indexOf("image/") >= 0 || info1.indexOf("video/") >= 0) {
+	            type = "B";
 	          }
 	        }
 	      }

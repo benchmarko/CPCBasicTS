@@ -153,14 +153,8 @@ export class BasicTokenizer {
 		return "|" + name;
 	}
 
-	private static fnControlsToUnicode(s: string) {
-		return s.replace(/[\x00-\x1F\x80-\x9F]/g, function (ch) { // eslint-disable-line no-control-regex
-			return String.fromCharCode(ch.charCodeAt(0) + 0x100);
-		});
-	}
-
 	private fnStringUntilEol() {
-		const out = BasicTokenizer.fnControlsToUnicode(this.input.substring(this.pos, this.lineEnd - 1)); // take remaining line
+		const out = Utils.controlsToUnicode(this.input.substring(this.pos, this.lineEnd - 1)); // take remaining line
 
 		this.pos = this.lineEnd;
 		return out;
@@ -179,9 +173,9 @@ export class BasicTokenizer {
 		let out: string;
 
 		if (closingQuotes < 0 || closingQuotes >= this.lineEnd) { // unclosed quoted string (quotes not found or not in this line)
-			out = BasicTokenizer.fnControlsToUnicode(this.fnStringUntilEol()); // take remaining line
+			out = Utils.controlsToUnicode(this.fnStringUntilEol()); // take remaining line
 		} else {
-			out = BasicTokenizer.fnControlsToUnicode(this.input.substring(this.pos, closingQuotes + 1));
+			out = Utils.controlsToUnicode(this.input.substring(this.pos, closingQuotes + 1));
 			this.pos = closingQuotes + 1; // after quotes
 		}
 		out = '"' + out;
