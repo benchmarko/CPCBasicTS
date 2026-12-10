@@ -50,6 +50,7 @@ interface StoredFileDecoderOptions {
 	decodeTokenizedBasic: (input: string) => string
 	applySnapshot: (input: string) => string
 	importArchive: (input: string, type: "X" | "Z") => string[]
+	basicSource?: boolean
 }
 
 export class FileHandler {
@@ -317,7 +318,9 @@ export class FileHandler {
 		} else if (type === "P") {
 			data = options.decodeTokenizedBasic(DiskImage.unOrProtectData(data));
 		} else if (type === "A") {
-			data = FileHandler.mapAsciiControlsToUnicode(data.replace(/\x1a+$/, "")); // eslint-disable-line no-control-regex
+			if (options.basicSource !== false) {
+				data = FileHandler.mapAsciiControlsToUnicode(data.replace(/\x1a+$/, "")); // eslint-disable-line no-control-regex
+			}
 		} else if (type === "G") {
 			data = FileHandler.asmGena3Convert(data);
 		} else if (type === "S") {

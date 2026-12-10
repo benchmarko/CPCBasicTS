@@ -41270,7 +41270,9 @@
 	    } else if (type === "P") {
 	      data = options.decodeTokenizedBasic(DiskImage.unOrProtectData(data));
 	    } else if (type === "A") {
-	      data = _FileHandler.mapAsciiControlsToUnicode(data.replace(/\x1a+$/, ""));
+	      if (options.basicSource !== false) {
+	        data = _FileHandler.mapAsciiControlsToUnicode(data.replace(/\x1a+$/, ""));
+	      }
 	    } else if (type === "G") {
 	      data = _FileHandler.asmGena3Convert(data);
 	    } else if (type === "S") {
@@ -53315,7 +53317,8 @@
 	          const imported = [];
 	          this.getFileHandler().fnLoad2(value, inFile.name, type, imported);
 	          return imported;
-	        }
+	        },
+	        basicSource: inFile.command !== "openin"
 	      }),
 	      getSource: () => this.getInputText(),
 	      setSource: (source) => {
@@ -57480,7 +57483,8 @@
 	          const imported = [];
 	          this.getFileHandler().fnLoad2(value, inFile.name, type, imported);
 	          return imported;
-	        }
+	        },
+	        basicSource: inFile.command !== "openin"
 	      }),
 	      getSource: () => this.getInputText(),
 	      setSource: (source) => {
@@ -62945,6 +62949,10 @@
 20 DATA REM,:30 '\u0103\u011A\r
 `;
 	    assert.strictEqual(FileHandler.decodeStoredFile(stored("A", data), host.options).data, expected);
+	  });
+	  QUnit.test("OPENIN preserves ASCII file bytes instead of converting them as BASIC source", function(assert) {
+	    const host = createDecoder(), data = Array.from({ length: 223 }, (_value, index) => String.fromCharCode(index + 33)).join("\r\n") + "\r\n";
+	    assert.strictEqual(FileHandler.decodeStoredFile(stored("A", data), { ...host.options, basicSource: false }).data, data);
 	  });
 	  QUnit.test("ASCII imports map CR/LF inside strings unless a line number follows", function(assert) {
 	    const host = createDecoder(), data = '10 PRINT "\n\r\r\n20 END', expected = '10 PRINT "\u0101\u010A\u0101\u010D\u0101\r\n20 END';

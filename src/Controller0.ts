@@ -300,7 +300,8 @@ export class Controller0 implements IRuntimeController {
 					const imported: string[] = [];
 					this.getFileHandler().fnLoad2(value, inFile.name, type, imported);
 					return imported;
-				}
+				},
+				basicSource: inFile.command !== "openin"
 			}),
 			getSource: () => this.getInputText(),
 			setSource: (source) => { this.setInputText(source); },

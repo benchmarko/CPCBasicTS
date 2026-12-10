@@ -2394,7 +2394,9 @@
 	    } else if (type === "P") {
 	      data = options.decodeTokenizedBasic(DiskImage.unOrProtectData(data));
 	    } else if (type === "A") {
-	      data = _FileHandler.mapAsciiControlsToUnicode(data.replace(/\x1a+$/, ""));
+	      if (options.basicSource !== false) {
+	        data = _FileHandler.mapAsciiControlsToUnicode(data.replace(/\x1a+$/, ""));
+	      }
 	    } else if (type === "G") {
 	      data = _FileHandler.asmGena3Convert(data);
 	    } else if (type === "S") {
@@ -13515,7 +13517,8 @@
 	          const imported = [];
 	          this.getFileHandler().fnLoad2(value, inFile.name, type, imported);
 	          return imported;
-	        }
+	        },
+	        basicSource: inFile.command !== "openin"
 	      }),
 	      getSource: () => this.getInputText(),
 	      setSource: (source) => {

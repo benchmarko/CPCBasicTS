@@ -36093,7 +36093,8 @@
 	          const imported = [];
 	          this.getFileHandler().fnLoad2(value, inFile.name, type, imported);
 	          return imported;
-	        }
+	        },
+	        basicSource: inFile.command !== "openin"
 	      }),
 	      getSource: () => this.getInputText(),
 	      setSource: (source) => {

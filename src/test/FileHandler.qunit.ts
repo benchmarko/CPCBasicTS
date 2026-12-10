@@ -275,6 +275,13 @@ QUnit.module("FileHandler", function () {
 		assert.strictEqual(FileHandler.decodeStoredFile(stored("A", data), host.options).data, expected);
 	});
 
+	QUnit.test("OPENIN preserves ASCII file bytes instead of converting them as BASIC source", function (assert) {
+		const host = createDecoder(),
+			data = Array.from({ length: 223 }, (_value, index) => String.fromCharCode(index + 33)).join("\r\n") + "\r\n";
+
+		assert.strictEqual(FileHandler.decodeStoredFile(stored("A", data), { ...host.options, basicSource: false }).data, data);
+	});
+
 	QUnit.test("ASCII imports map CR/LF inside strings unless a line number follows", function (assert) {
 		const host = createDecoder(),
 			data = '10 PRINT "\x01\n\x01\r\x01\r\n20 END',
