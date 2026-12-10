@@ -89,6 +89,7 @@ export class FileHandler {
 	}
 
 	prepareAmsdosFile(name: string, data: string, meta: FileMeta): string {
+		data = Utils.unicodeToControls(data); // editor shows control codes as Unicode but we want to export real bytes (also needed for base64)
 		if (meta.typeString === "A" || meta.typeString === "X" || meta.typeString === "Z") {
 			return data;
 		}
@@ -249,6 +250,61 @@ export class FileHandler {
 		return ["\r\nDrive A: user  0\r\n\r\n", ...names.map((name) => name + "  "), "\r\n\r\n999K free\r\n\r\n"];
 	}
 
+	private static isLineBreakInString(input: string, pos: number): boolean {
+		const lfPos = input.charAt(pos) === "\r" ? (input.charAt(pos + 1) === "\n" ? pos + 1 : -1) : pos;
+
+		if (lfPos < 0) { // lone CR is string data
+			return true;
+		}
+		return Utils.continuesStringAfterLf(input.charAt(lfPos + 1));
+	}
+
+	private static mapAsciiControlsToUnicode(input: string): string {
+		let output = "",
+			inString = false,
+			inComment = false,
+			inData = false;
+
+		for (let i = 0; i < input.length; i += 1) {
+			const char = input.charAt(i);
+
+			if ((char === "\r" || char === "\n") && !(inString && FileHandler.isLineBreakInString(input, i))) {
+				output += char;
+				inString = false;
+				inComment = false;
+				inData = false;
+			} else if (inComment) {
+				output += Utils.controlsToUnicode(char);
+			} else if (inString) {
+				output += char === '"' ? char : Utils.controlsToUnicode(char);
+				if (char === '"') {
+					inString = false;
+				}
+			} else if (char === '"') {
+				output += char;
+				inString = true;
+			} else if (char === "'" && !inData) {
+				output += char;
+				inComment = true;
+			} else if (char === ":") {
+				output += char;
+				inData = false;
+			} else {
+				const wordStart = i === 0 || !/[A-Za-z0-9.$%!]/.test(input.charAt(i - 1)),
+					dataMatch = wordStart && input.substring(i, i + 4).toUpperCase() === "DATA" && !/[A-Za-z0-9.$%!]/.test(input.charAt(i + 4)),
+					remMatch = wordStart && input.substring(i, i + 3).toUpperCase() === "REM" && !/[A-Za-z0-9.$%!]/.test(input.charAt(i + 3));
+
+				output += char;
+				if (dataMatch) {
+					inData = true;
+				} else if (remMatch && !inData) {
+					inComment = true;
+				}
+			}
+		}
+		return output;
+	}
+
 	static decodeStoredFile(input: string, options: StoredFileDecoderOptions): FileMetaAndData {
 		const result = FileHandler.splitMeta(input),
 			type = result.meta.typeString;
@@ -261,7 +317,7 @@ export class FileHandler {
 		} else if (type === "P") {
 			data = options.decodeTokenizedBasic(DiskImage.unOrProtectData(data));
 		} else if (type === "A") {
-			data = data.replace(/\x1a+$/, ""); // eslint-disable-line no-control-regex
+			data = FileHandler.mapAsciiControlsToUnicode(data.replace(/\x1a+$/, "")); // eslint-disable-line no-control-regex
 		} else if (type === "G") {
 			data = FileHandler.asmGena3Convert(data);
 		} else if (type === "S") {
@@ -389,10 +445,6 @@ export class FileHandler {
 		].join(";");
 	}
 
-	private static reRegExpIsText = new RegExp(/^\d+ |^[\t\r\n\x1a\x20-\x7e]*$/); // eslint-disable-line no-control-regex
-	// starting with (line) number, or 7 bit ASCII characters without control codes except \x1a=EOF
-
-
 	private processDskFile(data: string, name: string, imported: string[]) {
 		try {
 			const dsk = this.getDiskImage();
@@ -477,12 +529,12 @@ export class FileHandler {
 			if (header) {
 				type = "H"; // with header
 				data = data.substring(0x80); // remove header
-			} else if (FileHandler.reRegExpIsText.test(data)) {
-				type = "A";
 			} else if (Snapshot.testSnapIdent(data.substring(0, 8))) { // snapshot file?
 				type = "S";
 			} else if (DiskImage.testDiskIdent(data.substring(0, 8))) { // disk image file?
 				type = "X";
+			} else {
+				type = "A"; // assuming type ASCII
 			}
 		}
 

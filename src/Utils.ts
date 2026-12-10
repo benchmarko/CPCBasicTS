@@ -19,7 +19,24 @@ export class Utils {
 	}
 
 	static escapeControlCharacters(input: string): string {
-		return input.replace(/([\x00-\x1f])/g, "\x01$1"); // eslint-disable-line no-control-regex
+		return Utils.unicodeToControls(input).replace(/([\x00-\x1f])/g, "\x01$1"); // eslint-disable-line no-control-regex
+	}
+
+	static controlsToUnicode(input: string): string {
+		return input.replace(/[\x00-\x1f\x80-\x9f]/g, function (char) { // eslint-disable-line no-control-regex
+			return String.fromCharCode(char.charCodeAt(0) + 0x100);
+		});
+	}
+
+	static unicodeToControls(input: string): string { // reverse of controlsToUnicode
+		return input.replace(/[\u0100-\u011f\u0180-\u019f]/g, function (char) {
+			return String.fromCharCode(char.charCodeAt(0) - 0x100);
+		});
+	}
+
+	// heuristic for an LF inside a string: if the next char is not a digit (line number), the (multiline) string continues
+	static continuesStringAfterLf(nextChar: string): boolean {
+		return nextChar !== "" && (nextChar < "0" || nextChar > "9");
 	}
 
 	static dateFormat(d: Date): string {

@@ -267,6 +267,29 @@ QUnit.module("FileHandler", function () {
 		assert.strictEqual(FileHandler.decodeStoredFile(stored("A", "a\x1ab\x1a"), host.options).data, "a\x1ab");
 	});
 
+	QUnit.test("ASCII imports map controls in strings and comments but preserve syntax", function (assert) {
+		const host = createDecoder(),
+			data = '10 PRINT "A\x01\x1f\x80\x9f"\r\n20 DATA REM,\x02:30 \'\x03\x1a\r\n\x1a',
+			expected = '10 PRINT "A\u0101\u011f\u0180\u019f"\r\n20 DATA REM,\x02:30 \'\u0103\u011a\r\n';
+
+		assert.strictEqual(FileHandler.decodeStoredFile(stored("A", data), host.options).data, expected);
+	});
+
+	QUnit.test("ASCII imports map CR/LF inside strings unless a line number follows", function (assert) {
+		const host = createDecoder(),
+			data = '10 PRINT "\x01\n\x01\r\x01\r\n20 END',
+			expected = '10 PRINT "\u0101\u010a\u0101\u010d\u0101\r\n20 END';
+
+		assert.strictEqual(FileHandler.decodeStoredFile(stored("A", data), host.options).data, expected);
+	});
+
+	QUnit.test("export maps visible control characters back to bytes", function (assert) {
+		const host = createFileOperations(),
+			meta = { typeString: "A", start: 0x170, length: 0, entry: 0 } as FileMeta;
+
+		assert.strictEqual(host.handler.prepareAmsdosFile("demo.bas", '10 PRINT "\u0101\u011f\u0180\u019f\u0141"', meta), '10 PRINT "\x01\x1f\x80\x9f\u0141"');
+	});
+
 	QUnit.test("tokenized and protected BASIC use the same token decoder", function (assert) {
 		const host = createDecoder(),
 			tokens = "\x01\x02\xff\x00";

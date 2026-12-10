@@ -94,6 +94,8 @@ export class FileSelect {
 					}
 					if ((info1.indexOf("text/") >= 0) && (info1.indexOf("text/x-basic") < 0)) { // text/x-basic is sometimes used for .bas on Linux (also with AMSDOS header)
 						type = "A";
+					} else if (info1.indexOf("audio/") >= 0 || info1.indexOf("image/") >= 0 || info1.indexOf("video/") >= 0) {
+						type = "B";
 					}
 				}
 			}
