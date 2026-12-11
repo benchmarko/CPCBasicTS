@@ -3276,15 +3276,11 @@ export class CpcVm implements ICpcVm {
 	private vmControlWindow(para: string, stream: number) {
 		const paraList = [];
 
-		// args in para: left, right, top, bottom (all -1 !)
+		// args in para: left, right, top, bottom (zero-based bytes)
 		for (let i = 0; i < para.length; i += 1) {
-			let value = para.charCodeAt(i) + 1; // control ranges start with 0!
+			const value = para.charCodeAt(i) % 256;
 
-			value %= 256;
-			if (!value) {
-				value = 1; // avoid error
-			}
-			paraList.push(value);
+			paraList.push(value < 0x80 ? value + 1 : 1); // coordinates are signed 8 bit, with negative value clamped to 0
 		}
 		this.window(stream, paraList[0], paraList[1], paraList[2], paraList[3]);
 	}

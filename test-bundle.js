@@ -46959,12 +46959,8 @@
 	  vmControlWindow(para, stream) {
 	    const paraList = [];
 	    for (let i = 0; i < para.length; i += 1) {
-	      let value = para.charCodeAt(i) + 1;
-	      value %= 256;
-	      if (!value) {
-	        value = 1;
-	      }
-	      paraList.push(value);
+	      const value = para.charCodeAt(i) % 256;
+	      paraList.push(value < 128 ? value + 1 : 1);
 	    }
 	    this.window(stream, paraList[0], paraList[1], paraList[2], paraList[3]);
 	  }
@@ -60358,6 +60354,8 @@
 	    '0,"\xFD\x07\b"': "resetCustomChars:",
 	    '0,"\xFE\x07\b"': "resetCustomChars: , setCustomChar:254,1,2,3,4,5,6,7,8",
 	    '0,"\b	"': '{"_key":"win0","left":1,"right":8,"top":2,"bottom":9}',
+	    '0,"\x80\xFE\x80\xFE"': '{"_key":"win0","right":0,"bottom":0}',
+	    '0,"\x7F\x7F\x7F\x7F"': '{"_key":"win0","left":39,"top":24}',
 	    '0,"\x1B"': "",
 	    '0,""': "setInk:1,2,3",
 	    '0,""': "setBorder:1,2",

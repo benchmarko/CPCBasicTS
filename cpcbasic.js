@@ -10586,12 +10586,8 @@
 	  vmControlWindow(para, stream) {
 	    const paraList = [];
 	    for (let i = 0; i < para.length; i += 1) {
-	      let value = para.charCodeAt(i) + 1;
-	      value %= 256;
-	      if (!value) {
-	        value = 1;
-	      }
-	      paraList.push(value);
+	      const value = para.charCodeAt(i) % 256;
+	      paraList.push(value < 128 ? value + 1 : 1);
 	    }
 	    this.window(stream, paraList[0], paraList[1], paraList[2], paraList[3]);
 	  }

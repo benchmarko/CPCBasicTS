@@ -1349,6 +1349,8 @@ const allTests: AllTestsType = {
 		'0,"\x19\xfd\x01\x02\x03\x04\x05\x06\x07\x08"': "resetCustomChars:",
 		'0,"\x19\xfe\x01\x02\x03\x04\x05\x06\x07\x08"': "resetCustomChars: , setCustomChar:254,1,2,3,4,5,6,7,8",
 		'0,"\x1a\x01\x08\x02\x09"': '{"_key":"win0","left":1,"right":8,"top":2,"bottom":9}',
+		'0,"\x1a\x80\xfe\x80\xfe"': '{"_key":"win0","right":0,"bottom":0}',
+		'0,"\x1a\x7f\x7f\x7f\x7f"': '{"_key":"win0","left":39,"top":24}',
 		'0,"\x1b"': "",
 		'0,"\x1c\x01\x02\x03"': "setInk:1,2,3",
 		'0,"\x1d\x01\x02"': "setBorder:1,2",
