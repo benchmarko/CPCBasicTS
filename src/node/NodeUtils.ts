@@ -254,6 +254,8 @@ export class NodeUtils implements INodeUtils {
 			putKeyInBuffer: (_key: string, _triggerOnKeyDown?: boolean) => undefined,
 			getKeyState: (_cpcKeyCode: number) => 0,
 			getJoyState: (_joy: number) => 0,
+			setKeyRepeat: (_delay: number, _repeat: number) => undefined,
+			resetKeyRepeat: () => undefined,
 			setExpansionToken: (_token: number, _string: string) => undefined,
 			setCpcKeyExpansion: (_options: CpcKeyExpansionsOptions) => undefined
 		};

@@ -106,8 +106,8 @@ const allTests: AllTestsType = {
 	},
 	call: {
 		"0 ": "",
-		"0xbb00": "resetCpcKeysExpansions: , clearInput: , resetExpansionTokens:",
-		"0xbb03": "clearInput: , resetExpansionTokens:",
+		"0xbb00": "resetCpcKeysExpansions: , clearInput: , resetExpansionTokens: , resetKeyRepeat:",
+		"0xbb03": "clearInput: , resetExpansionTokens: , resetKeyRepeat:",
 		"0xbb06": "getKeyFromBuffer:",
 		"0xbb0c": 'putKeyInBuffer:"\\u0000",true',
 		"0xbb0c,1,1,1,1,1,1,1,1,1": 'putKeyInBuffer:"\\t",true',
@@ -1581,9 +1581,9 @@ const allTests: AllTestsType = {
 		"1,256": 'CpcVm: Improper argument in 0: SPEED INK 256 -- {"_key":"stop","reason":"error","priority":50,"paras":{}}'
 	},
 	speedKey: {
-		"10,10": "",
-		"1,1": "",
-		"255,255": "",
+		"10,10": "setKeyRepeat:10,10",
+		"1,1": "setKeyRepeat:1,1",
+		"255,255": "setKeyRepeat:255,255",
 		"": 'CpcVm: Type mismatch in 0: SPEED KEY undefined -- {"_key":"stop","reason":"error","priority":50,"paras":{}}',
 		'""': 'CpcVm: Type mismatch in 0: SPEED KEY  -- {"_key":"stop","reason":"error","priority":50,"paras":{}}',
 		"0,1": 'CpcVm: Improper argument in 0: SPEED KEY 0 -- {"_key":"stop","reason":"error","priority":50,"paras":{}}',
@@ -2267,6 +2267,16 @@ const lastTestFunctions: Record<string, unknown[]>[] = [], // eslint-disable-lin
 				getKeyState: args
 			});
 			return args[0] === 79 ? 13 : -1; // example
+		},
+		setKeyRepeat: function (...args) {
+			lastTestFunctions.push({
+				setKeyRepeat: args
+			});
+		},
+		resetKeyRepeat: function (...args) {
+			lastTestFunctions.push({
+				resetKeyRepeat: args
+			});
 		},
 		putKeyInBuffer: function (...args) {
 			const stringArgs = args.map((arg) => JSON.stringify(arg));

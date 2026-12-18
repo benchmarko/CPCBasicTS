@@ -47,6 +47,8 @@ function createController(isHeadlessDirectInput = true, loadScript: LoadScriptFn
 		putKeyInBuffer: (key) => { keys.push(key); },
 		getKeyState: () => -1,
 		getJoyState: () => 0,
+		setKeyRepeat: () => undefined,
+		resetKeyRepeat: () => undefined,
 		setExpansionToken: () => undefined,
 		setCpcKeyExpansion: () => undefined
 	};

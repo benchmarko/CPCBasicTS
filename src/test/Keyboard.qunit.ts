@@ -102,4 +102,51 @@ QUnit.module("Keyboard", function () {
 		dispatch("keyup", "Numpad8", "ArrowUp");
 		assert.strictEqual(keyboard.getKeyState(72), -1, "numpad cursor key released");
 	});
+
+	QUnit.test("repeats held keys using CPC delay and period", function (assert) {
+		const done = assert.async(),
+			listeners: Record<string, EventListener> = {},
+			view = {
+				addEventListenerById: (type: string, listener: EventListener) => {
+					listeners[type] = listener;
+				}
+			} as unknown as View,
+			keyboard = new Keyboard({ view });
+
+		keyboard.setActive(true);
+		keyboard.setKeyRepeat(5, 5);
+		const dispatch = (type: "keydown" | "keyup", repeat = false) => {
+			const event = {
+				type: type,
+				code: "KeyA",
+				key: "a",
+				shiftKey: false,
+				ctrlKey: false,
+				repeat: repeat,
+				preventDefault: () => undefined
+			} as KeyboardEvent;
+
+			listeners[type](event);
+		};
+
+		dispatch("keydown");
+		assert.strictEqual(keyboard.getKeyFromBuffer(), "a", "initial keydown is immediate");
+		dispatch("keydown", true);
+		assert.strictEqual(keyboard.getKeyFromBuffer(), "", "native browser repeats are ignored");
+
+		setTimeout(() => {
+			assert.strictEqual(keyboard.getKeyFromBuffer(), "", "waits for CPC start delay");
+		}, 50);
+		setTimeout(() => {
+			assert.strictEqual(keyboard.getKeyFromBuffer(), "a", "repeats after the configured delay");
+		}, 150);
+		setTimeout(() => {
+			assert.strictEqual(keyboard.getKeyFromBuffer(), "a", "repeats at the configured period");
+			dispatch("keyup");
+		}, 250);
+		setTimeout(() => {
+			assert.strictEqual(keyboard.getKeyFromBuffer(), "", "stops repeating on key release");
+			done();
+		}, 350);
+	});
 });

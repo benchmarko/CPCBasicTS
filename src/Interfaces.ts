@@ -325,6 +325,8 @@ export interface IKeyboard {
 	putKeyInBuffer(key: string, triggerOnKeyDown?: boolean): void,
 	getKeyState(cpcKeyCode: number): number,
 	getJoyState(joy: number): number,
+	setKeyRepeat(delay: number, repeat: number): void,
+	resetKeyRepeat(): void,
 	setExpansionToken(token: number, string: string): void,
 	setCpcKeyExpansion(options: CpcKeyExpansionsOptions): void
 }

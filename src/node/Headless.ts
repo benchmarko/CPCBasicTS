@@ -117,6 +117,8 @@ class HeadlessKeyboard implements IKeyboard {
 	getJoyState(_joy: number): number { return unsupported("joysticks"); }
 	resetExpansionTokens(): void { /* No expansion state is emulated. */ }
 	resetCpcKeysExpansions(): void { /* No expansion state is emulated. */ }
+	setKeyRepeat(_delay: number, _repeat: number): void { /* No timed keyboard input is emulated. */ }
+	resetKeyRepeat(): void { /* No timed keyboard input is emulated. */ }
 	setExpansionToken(_token: number, _text: string): void { unsupported("KEY expansions"); }
 	setCpcKeyExpansion(): void { unsupported("KEY DEF"); }
 }

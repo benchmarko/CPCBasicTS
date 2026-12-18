@@ -25,6 +25,9 @@ type Key2CpcKeyType = Record<string, number>;
 type PressedBrowseKeysType = Record<string, {shift: boolean, ctrl: boolean}>;
 
 type PressedKeysType = Record<string, {keys: PressedBrowseKeysType, shift: boolean, ctrl: boolean}>;
+type KeyModifierState = Pick<KeyboardEvent, "shiftKey" | "ctrlKey">;
+type KeyRepeatCallback = () => void;
+
 interface CpcKeyExpansions {
 	normal: KeyExpansionsType
 	shift: KeyExpansionsType
@@ -33,6 +36,10 @@ interface CpcKeyExpansions {
 }
 
 export class Keyboard implements IKeyboard {
+	private static readonly defaultKeyRepeatDelay = 30;
+	private static readonly defaultKeyRepeatPeriod = 2;
+	private static readonly keyRepeatTickMs = 1000 / 50;
+
 	private readonly fnKeydownOrKeyupHandler: EventListener;
 
 	private readonly options: KeyboardOptions;
@@ -46,6 +53,9 @@ export class Keyboard implements IKeyboard {
 	private readonly key2CpcKey: Key2CpcKeyType;
 
 	private pressedKeys: PressedKeysType = {}; // currently pressed browser keys
+	private readonly keyRepeatTimers = new Map<string, ReturnType<typeof setTimeout>>();
+	private keyRepeatDelay = Keyboard.defaultKeyRepeatDelay;
+	private keyRepeatPeriod = Keyboard.defaultKeyRepeatPeriod;
 
 	private simulatedNumLock?: boolean; // simulated num lock for Mac OS
 
@@ -223,6 +233,8 @@ export class Keyboard implements IKeyboard {
 		this.options.fnOnKeyDown = undefined;
 		this.clearInput();
 		this.pressedKeys = {}; // currently pressed browser keys
+		this.clearKeyRepeatTimers();
+		this.resetKeyRepeat();
 		this.resetExpansionTokens();
 		this.resetCpcKeysExpansions();
 	}
@@ -273,10 +285,66 @@ export class Keyboard implements IKeyboard {
 	}
 
 	setActive(active: boolean): void {
+		if (!active) {
+			this.clearKeyRepeatTimers();
+			this.pressedKeys = {};
+		}
 		this.active = active;
 	}
 
-	fnPressCpcKey(event: KeyboardEvent | PointerEvent, cpcKeyCode: number, pressedKey: string, key: string): void { // eslint-disable-line complexity
+	setKeyRepeat(delay: number, repeat: number): void {
+		this.keyRepeatDelay = delay;
+		this.keyRepeatPeriod = repeat;
+	}
+
+	resetKeyRepeat(): void {
+		this.setKeyRepeat(Keyboard.defaultKeyRepeatDelay, Keyboard.defaultKeyRepeatPeriod);
+	}
+
+	private clearKeyRepeatTimers(): void {
+		for (const timer of this.keyRepeatTimers.values()) {
+			clearTimeout(timer);
+		}
+		this.keyRepeatTimers.clear();
+	}
+
+	private stopKeyRepeat(pressedKey: string): void {
+		const timer = this.keyRepeatTimers.get(pressedKey);
+
+		if (timer !== undefined) {
+			clearTimeout(timer);
+			this.keyRepeatTimers.delete(pressedKey);
+		}
+	}
+
+	private scheduleKeyRepeat(pressedKey: string, callback: KeyRepeatCallback, delay: number): void {
+		const timer = setTimeout(() => {
+			if (this.keyRepeatTimers.get(pressedKey) !== timer) {
+				return;
+			}
+			callback();
+			if (this.keyRepeatTimers.get(pressedKey) === timer) {
+				this.scheduleKeyRepeat(pressedKey, callback, this.keyRepeatPeriod);
+			}
+		}, delay * Keyboard.keyRepeatTickMs);
+
+		this.keyRepeatTimers.set(pressedKey, timer);
+	}
+
+	private startKeyRepeat(pressedKey: string, callback: KeyRepeatCallback): void {
+		if (!this.keyRepeatTimers.has(pressedKey)) {
+			this.scheduleKeyRepeat(pressedKey, callback, this.keyRepeatDelay);
+		}
+	}
+
+	private getCurrentModifierState(): KeyModifierState {
+		return {
+			shiftKey: this.getKeyState(21) !== -1,
+			ctrlKey: this.getKeyState(23) !== -1
+		};
+	}
+
+	fnPressCpcKey(event: KeyModifierState, cpcKeyCode: number, pressedKey: string, key: string): void { // eslint-disable-line complexity
 		const shiftKey = event.shiftKey,
 			ctrlKey = event.ctrlKey,
 			cpcKeyExpansions = this.cpcKeyExpansions,
@@ -342,6 +410,12 @@ export class Keyboard implements IKeyboard {
 		if (this.options.fnOnKeyDown) { // special handler?
 			this.options.fnOnKeyDown();
 		}
+
+		if (cpcKeyCode !== 21 && cpcKeyCode !== 23) {
+			this.startKeyRepeat(pressedKey, () => {
+				this.fnPressCpcKey(this.getCurrentModifierState(), cpcKeyCode, pressedKey, key);
+			});
+		}
 	}
 
 	setCpcKeyState(cpcKeyCode: number, pressedKey: string, isPressed: boolean, shiftKey = false, ctrlKey = false): boolean {
@@ -381,6 +455,7 @@ export class Keyboard implements IKeyboard {
 	}
 
 	fnReleaseCpcKey(event: KeyboardEvent | PointerEvent, cpcKeyCode: number, pressedKey: string, key: string): void {
+		this.stopKeyRepeat(pressedKey);
 		const cpcKey = this.pressedKeys[cpcKeyCode];
 
 		if (UiUtils.debug > 1) {
@@ -411,6 +486,10 @@ export class Keyboard implements IKeyboard {
 		const pressedKey = event.code;
 		let key = event.key;
 
+		if (event.repeat || this.keyRepeatTimers.has(pressedKey)) {
+			return;
+		}
+
 		if (UiUtils.debug > 1) {
 			UiUtils.console.log("fnKeyboardKeydown: code=" + pressedKey + " key='" + key + "' " + key.charCodeAt(0) + " loc=" + event.location + " ", event);
 		}
@@ -438,6 +517,9 @@ export class Keyboard implements IKeyboard {
 			this.fnPressCpcKey(event, cpcKey, pressedKey, key);
 		} else if (key.length === 1) { // put normal keys in buffer, ignore special keys with more than 1 character
 			this.putKeyInBuffer(key);
+			this.startKeyRepeat(pressedKey, () => {
+				this.putKeyInBuffer(key);
+			});
 			UiUtils.console.log("fnKeyboardKeydown: Partly unhandled key", pressedKey + ":", key);
 		} else if (pressedKey === "NumLock") { // key = "Clear"; MacOS
 			this.simulatedNumLock = this.simulatedNumLock !== undefined ? !this.simulatedNumLock : false;
@@ -452,6 +534,8 @@ export class Keyboard implements IKeyboard {
 	private fnKeyboardKeyup(event: KeyboardEvent) {
 		const pressedKey = event.code,
 			key = event.key;
+
+		this.stopKeyRepeat(pressedKey);
 
 		if (UiUtils.debug > 1) {
 			UiUtils.console.log("fnKeyboardKeyup: code=" + pressedKey + " key='" + key + "' " + key.charCodeAt(0) + " loc=" + event.location + " ", event);

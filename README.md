@@ -202,7 +202,7 @@ Use `256+n` to explicitly map a program key to CPC keyboard key `n`, and enqueue
 - Simulation is not always complete:
   - It is BASIC only and can not execute Z80 machine code
   - Sound: *ENV*: Not all hardware volume envelopes are implemented
-  - Unimplemented commands are ignored: *AUTO*, *PRINT #8*, *SPEED KEY/WRITE*, *WIDTH*, *WRITE #8*, some AMDSOS commands.
+  - Unimplemented commands are ignored: *AUTO*, *PRINT #8*, *SPEED WRITE*, *WIDTH*, *WRITE #8*, some AMDSOS commands.
 - Simulation is not always accurate:
   - Programs run much faster than the original CPC. But The goal is that most BASIC programs run without change. Otherwise, it is possible to insert delays.
   - Error messages are sometimes different but and usually more precise
