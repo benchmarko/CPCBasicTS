@@ -1254,6 +1254,25 @@ export class CpcVm implements ICpcVm {
 		this.outBuffer += CpcVm.vmWithControlCodes(s);
 	}
 
+	private vmPrintToPrinter(s: string) {
+		const win = this.windowDataList[8],
+			width = win.right - win.left;
+
+		for (let i = 0; i < s.length; i += 1) {
+			const charCode = s.charCodeAt(i);
+
+			if (charCode === 0x0d || charCode === 0x0a) {
+				win.pos = 0;
+			} else if (charCode >= 0x20) {
+				if (width < 255 && win.pos === width) {
+					win.pos = 0;
+				}
+				win.pos += 1;
+			}
+		}
+		this.vmPrint2OutBuffer(s);
+	}
+
 	private vmDrawMovePlot(type: string, gPen?: number, gColMode?: number) {
 		if (gPen !== undefined) {
 			gPen = this.vmInRangeRound(gPen, 0, 15, type);
@@ -1488,7 +1507,7 @@ export class CpcVm implements ICpcVm {
 		case 0xbb03: // KM Reset (ROM &1AE1)
 			this.clearInput();
 			this.keyboard.resetExpansionTokens();
-			// TODO: reset also speed key
+			this.keyboard.resetKeyRepeat();
 			break;
 		case 0xbb0c: // KM Char Return (ROM &1A77), depending on number of args
 			this.keyboard.putKeyInBuffer(String.fromCharCode(args.length), true); // with trigger onkeydown
@@ -3150,7 +3169,7 @@ export class CpcVm implements ICpcVm {
 		if (stream < 8) {
 			pos = this.vmGetAllowedPosOrVpos(stream, false) + 1; // get allowed pos
 		} else if (stream === 8) { // printer position (starting with 1)
-			pos = 1; // TODO
+			pos = this.windowDataList[stream].pos + 1;
 		} else { // stream 9: number of characters written since last CR (\r), \n in CpcEmu, starting with one)
 			const win = this.windowDataList[stream];
 
@@ -3503,7 +3522,7 @@ export class CpcVm implements ICpcVm {
 				}
 				this.vmPrint2OutBuffer(str); // console
 			} else if (stream === 8) { // printer?
-				this.vmPrint2OutBuffer(str); // put also in console
+				this.vmPrintToPrinter(str);
 			} else { // stream === 9
 				const lastCrPos = buf.lastIndexOf("\r");
 
@@ -3931,7 +3950,7 @@ export class CpcVm implements ICpcVm {
 	speedKey(delay: number, repeat: number): void {
 		delay = this.vmInRangeRound(delay, 1, 255, "SPEED KEY");
 		repeat = this.vmInRangeRound(repeat, 1, 255, "SPEED KEY");
-		this.vmNotImplemented("SPEED KEY " + delay + " " + repeat);
+		this.keyboard.setKeyRepeat(delay, repeat);
 	}
 
 	speedWrite(n: number): void {
@@ -4029,9 +4048,20 @@ export class CpcVm implements ICpcVm {
 			minCharHimem = CpcVm.maxHimem;
 			this.maxCharHimem = minCharHimem;
 		}
-		// TODO: Copy char data to screen memory, if screen starts at 0x4000 and chardata is in that range (and ram 0 is selected)
 		this.minCustomChar = char;
 		this.minCharHimem = minCharHimem;
+
+		if (this.screenPage === 1 && this.ramSelect === 0) {
+			const start = Math.max(this.minCharHimem + 1, 0x4000),
+				end = Math.min(this.maxCharHimem, 0x7fff);
+
+			for (let addr = start; addr <= end; addr += 1) {
+				const byte = this.vmGetCharDataByte(addr);
+
+				this.mem[addr] = byte;
+				this.canvas.setByte(addr, byte);
+			}
+		}
 	}
 
 	private tab(stream: number, n: number): string { // special tab function with additional parameter stream, which is called delayed by print (ROM &F280)
@@ -4341,7 +4371,7 @@ export class CpcVm implements ICpcVm {
 			}
 			this.vmPrint2OutBuffer(str + "\n"); // console
 		} else if (stream === 8) { // printer?
-			this.vmPrint2OutBuffer(str + "\n"); // console
+			this.vmPrintToPrinter(str + "\n");
 		} else if (stream === 9) {
 			this.outFile.stream = stream;
 			if (!this.outFile.open) {

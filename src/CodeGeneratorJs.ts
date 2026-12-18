@@ -65,7 +65,7 @@ export class CodeGeneratorJs {
 	private countMap: Record<string, number> = {};
 
 	// for evaluate:
-	private variables: Variables = {} as Variables; // will be set later
+	private variables: Variables = {} as Partial<Variables> as Variables; // will be set later
 	private defScopeArgs?: Record<string, boolean>;
 	private defintDefstrTypes: VariableTypeMap = {};
 
@@ -1081,10 +1081,6 @@ export class CodeGeneratorJs {
 			endName = "v." + endName;
 		}
 
-		if (varName.indexOf("v[") === 0) { // untyped?
-			// TODO
-		}
-
 		let stepName: string | undefined;
 
 		if (!stepIsIntConst) {
@@ -1278,7 +1274,6 @@ export class CodeGeneratorJs {
 		}
 		this.assign(node.right);
 		node.pv = node.right.pv;
-		node.pt = node.right.pt; // TODO: Do we need this?
 	}
 	private list(node: CodeNode) {
 		const nodeArgs = this.fnParseArgs(node.args); // or: fnCommandWithGoto

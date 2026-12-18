@@ -3328,7 +3328,7 @@
 	    while (rbp < (s.lbp || 0)) {
 	      this.advance();
 	      if (!s.led) {
-	        throw this.composeError(Error(), "Unexpected token", t.type, t.pos);
+	        throw this.composeError(Error(), "Unexpected token (internal error)", t.type, t.pos);
 	      }
 	      left = s.led(left);
 	      t = this.token;
@@ -6092,7 +6092,6 @@
 	      this.fnDeclareVariable(endName);
 	      endName = "v." + endName;
 	    }
-	    if (varName.indexOf("v[") === 0) ;
 	    let stepName;
 	    if (!stepIsIntConst) {
 	      if (stepNode && stepNode.pt !== "I") {
@@ -6235,7 +6234,6 @@
 	    }
 	    this.assign(node.right);
 	    node.pv = node.right.pv;
-	    node.pt = node.right.pt;
 	  }
 	  list(node) {
 	    const nodeArgs = this.fnParseArgs(node.args);
@@ -8932,6 +8930,21 @@
 	  vmPrint2OutBuffer(s) {
 	    this.outBuffer += _CpcVm.vmWithControlCodes(s);
 	  }
+	  vmPrintToPrinter(s) {
+	    const win = this.windowDataList[8], width = win.right - win.left;
+	    for (let i = 0; i < s.length; i += 1) {
+	      const charCode = s.charCodeAt(i);
+	      if (charCode === 13 || charCode === 10) {
+	        win.pos = 0;
+	      } else if (charCode >= 32) {
+	        if (width < 255 && win.pos === width) {
+	          win.pos = 0;
+	        }
+	        win.pos += 1;
+	      }
+	    }
+	    this.vmPrint2OutBuffer(s);
+	  }
 	  vmDrawMovePlot(type, gPen, gColMode) {
 	    if (gPen !== void 0) {
 	      gPen = this.vmInRangeRound(gPen, 0, 15, type);
@@ -9112,6 +9125,7 @@
 	      case 47875:
 	        this.clearInput();
 	        this.keyboard.resetExpansionTokens();
+	        this.keyboard.resetKeyRepeat();
 	        break;
 	      case 47884:
 	        this.keyboard.putKeyInBuffer(String.fromCharCode(args.length), true);
@@ -10492,7 +10506,7 @@
 	    if (stream < 8) {
 	      pos = this.vmGetAllowedPosOrVpos(stream, false) + 1;
 	    } else if (stream === 8) {
-	      pos = 1;
+	      pos = this.windowDataList[stream].pos + 1;
 	    } else {
 	      const win = this.windowDataList[stream];
 	      pos = win.pos + 1;
@@ -10790,7 +10804,7 @@
 	        }
 	        this.vmPrint2OutBuffer(str);
 	      } else if (stream === 8) {
-	        this.vmPrint2OutBuffer(str);
+	        this.vmPrintToPrinter(str);
 	      } else {
 	        const lastCrPos = buf.lastIndexOf("\r");
 	        if (lastCrPos >= 0) {
@@ -11145,7 +11159,7 @@
 	  speedKey(delay, repeat) {
 	    delay = this.vmInRangeRound(delay, 1, 255, "SPEED KEY");
 	    repeat = this.vmInRangeRound(repeat, 1, 255, "SPEED KEY");
-	    this.vmNotImplemented("SPEED KEY " + delay + " " + repeat);
+	    this.keyboard.setKeyRepeat(delay, repeat);
 	  }
 	  speedWrite(n) {
 	    n = this.vmInRangeRound(n, 0, 1, "SPEED WRITE");
@@ -11224,6 +11238,14 @@
 	    }
 	    this.minCustomChar = char;
 	    this.minCharHimem = minCharHimem;
+	    if (this.screenPage === 1 && this.ramSelect === 0) {
+	      const start = Math.max(this.minCharHimem + 1, 16384), end = Math.min(this.maxCharHimem, 32767);
+	      for (let addr = start; addr <= end; addr += 1) {
+	        const byte = this.vmGetCharDataByte(addr);
+	        this.mem[addr] = byte;
+	        this.canvas.setByte(addr, byte);
+	      }
+	    }
 	  }
 	  tab(stream, n) {
 	    stream = this.vmInRangeRound(stream, 0, 9, "TAB");
@@ -11465,7 +11487,7 @@
 	      }
 	      this.vmPrint2OutBuffer(str + "\n");
 	    } else if (stream === 8) {
-	      this.vmPrint2OutBuffer(str + "\n");
+	      this.vmPrintToPrinter(str + "\n");
 	    } else if (stream === 9) {
 	      this.outFile.stream = stream;
 	      if (!this.outFile.open) {
@@ -14290,6 +14312,8 @@
 	      putKeyInBuffer: (_key, _triggerOnKeyDown) => void 0,
 	      getKeyState: (_cpcKeyCode) => 0,
 	      getJoyState: (_joy) => 0,
+	      setKeyRepeat: (_delay, _repeat) => void 0,
+	      resetKeyRepeat: () => void 0,
 	      setExpansionToken: (_token, _string) => void 0,
 	      setCpcKeyExpansion: (_options) => void 0
 	    };
@@ -14470,6 +14494,10 @@
 	  resetExpansionTokens() {
 	  }
 	  resetCpcKeysExpansions() {
+	  }
+	  setKeyRepeat(_delay, _repeat) {
+	  }
+	  resetKeyRepeat() {
 	  }
 	  setExpansionToken(_token, _text) {
 	    unsupported("KEY expansions");

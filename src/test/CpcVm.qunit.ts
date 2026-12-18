@@ -106,8 +106,8 @@ const allTests: AllTestsType = {
 	},
 	call: {
 		"0 ": "",
-		"0xbb00": "resetCpcKeysExpansions: , clearInput: , resetExpansionTokens:",
-		"0xbb03": "clearInput: , resetExpansionTokens:",
+		"0xbb00": "resetCpcKeysExpansions: , clearInput: , resetExpansionTokens: , resetKeyRepeat:",
+		"0xbb03": "clearInput: , resetExpansionTokens: , resetKeyRepeat:",
 		"0xbb06": "getKeyFromBuffer:",
 		"0xbb0c": 'putKeyInBuffer:"\\u0000",true',
 		"0xbb0c,1,1,1,1,1,1,1,1,1": 'putKeyInBuffer:"\\t",true',
@@ -1581,9 +1581,9 @@ const allTests: AllTestsType = {
 		"1,256": 'CpcVm: Improper argument in 0: SPEED INK 256 -- {"_key":"stop","reason":"error","priority":50,"paras":{}}'
 	},
 	speedKey: {
-		"10,10": "",
-		"1,1": "",
-		"255,255": "",
+		"10,10": "setKeyRepeat:10,10",
+		"1,1": "setKeyRepeat:1,1",
+		"255,255": "setKeyRepeat:255,255",
 		"": 'CpcVm: Type mismatch in 0: SPEED KEY undefined -- {"_key":"stop","reason":"error","priority":50,"paras":{}}',
 		'""': 'CpcVm: Type mismatch in 0: SPEED KEY  -- {"_key":"stop","reason":"error","priority":50,"paras":{}}',
 		"0,1": 'CpcVm: Improper argument in 0: SPEED KEY 0 -- {"_key":"stop","reason":"error","priority":50,"paras":{}}',
@@ -2268,6 +2268,16 @@ const lastTestFunctions: Record<string, unknown[]>[] = [], // eslint-disable-lin
 			});
 			return args[0] === 79 ? 13 : -1; // example
 		},
+		setKeyRepeat: function (...args) {
+			lastTestFunctions.push({
+				setKeyRepeat: args
+			});
+		},
+		resetKeyRepeat: function (...args) {
+			lastTestFunctions.push({
+				resetKeyRepeat: args
+			});
+		},
 		putKeyInBuffer: function (...args) {
 			const stringArgs = args.map((arg) => JSON.stringify(arg));
 
@@ -2378,10 +2388,10 @@ const lastTestFunctions: Record<string, unknown[]>[] = [], // eslint-disable-lin
 			});
 			return 0.5;
 		}
-	} as Random,
+	} as Partial<Random> as Random,
 
 	mockVariables = {
-		dimVariable: function (...args) {
+		dimVariable: function (this: Variables, ...args) {
 			const varName = args[0],
 				stringArgs = args.map((arg) => String(arg));
 
@@ -2391,7 +2401,7 @@ const lastTestFunctions: Record<string, unknown[]>[] = [], // eslint-disable-lin
 				dimVariable: stringArgs
 			});
 		},
-		getVariableIndex: function (name: string) {
+		getVariableIndex: function (this: Variables, name: string) {
 			return this.getAllVariableNames().indexOf(name);
 		},
 		getVarType: function (varChar: string) {
@@ -2400,10 +2410,10 @@ const lastTestFunctions: Record<string, unknown[]>[] = [], // eslint-disable-lin
 		setVarType: function (varChar: string, type: string) {
 			varTypesMap[varChar] = type;
 		},
-		initVariable: function (varName: string) {
+		initVariable: function (this: Variables, varName: string) {
 			variablesMap[varName] = this.getVarType(varName.charAt(0)) === "$" ? "" : 0;
 		},
-		initAllVariables: function () {
+		initAllVariables: function (this: Variables) {
 			const variables = this.getAllVariableNames();
 
 			for (let i = 0; i < variables.length; i += 1) {
@@ -2421,7 +2431,7 @@ const lastTestFunctions: Record<string, unknown[]>[] = [], // eslint-disable-lin
 				delete variablesMap[name];
 			}
 		}
-	} as Variables;
+	} as Partial<Variables> as Variables;
 
 
 type hooksWithCpcVm = NestedHooks & {
@@ -3436,11 +3446,11 @@ QUnit.module("CpcVm: vm functions", function (hooks) {
 			minimalKeyboard = {
 				reset: () => undefined
 			} as IKeyboard,
-			minimalRandom = {} as Random,
+			minimalRandom = {} as Partial<Random> as Random,
 			minimalSound = {
 				reset: () => undefined
 			} as ISound,
-			minimalVariables = {} as Variables,
+			minimalVariables = {} as Partial<Variables> as Variables,
 			cpcVm = new CpcVm({
 				canvas: minimalCanvas,
 				keyboard: minimalKeyboard,
@@ -3452,11 +3462,100 @@ QUnit.module("CpcVm: vm functions", function (hooks) {
 		assert.ok(cpcVm, "defined");
 	});
 
+	QUnit.test("symbolAfter copies character data overlapping screen page 1", function (assert) {
+		const screenBytes = new Map<number, number>(),
+			screenWrites: [number, number][] = [],
+			charData = [0x18, 0x3c, 0x66, 0x66, 0x7e, 0x66, 0x66, 0x00],
+			canvas = {
+				...mockCanvas,
+				getByte: (addr: number) => screenBytes.get(addr) ?? null,
+				getCharData: () => charData,
+				setByte: (addr: number, byte: number) => {
+					screenBytes.set(addr, byte);
+					screenWrites.push([addr, byte]);
+				}
+			} as ICanvasVm,
+			cpcVm = new CpcVm({
+				canvas,
+				keyboard: mockKeyboard,
+				random: mockRandom,
+				sound: mockSound,
+				variables: mockVariables,
+				quiet: true
+			});
+
+		cpcVm.call(0xbc06, 0x40);
+		screenWrites.length = 0;
+		cpcVm.memory(0x7ff8);
+		cpcVm.symbolAfter(255);
+
+		assert.deepEqual(screenWrites, charData.map((byte, i) => [0x7ff1 + i, byte]));
+		assert.strictEqual(cpcVm.peek(0x7ff1), charData[0]);
+	});
+
+	QUnit.test("symbolAfter does not copy character data to a banked screen page", function (assert) {
+		const screenBytes = new Map<number, number>(),
+			screenWrites: [number, number][] = [],
+			canvas = {
+				...mockCanvas,
+				getByte: (addr: number) => screenBytes.get(addr) ?? null,
+				getCharData: () => [0x18, 0x3c, 0x66, 0x66, 0x7e, 0x66, 0x66, 0x00],
+				setByte: (addr: number, byte: number) => {
+					screenBytes.set(addr, byte);
+					screenWrites.push([addr, byte]);
+				}
+			} as ICanvasVm,
+			cpcVm = new CpcVm({
+				canvas,
+				keyboard: mockKeyboard,
+				random: mockRandom,
+				sound: mockSound,
+				variables: mockVariables,
+				quiet: true
+			});
+
+		cpcVm.out(0x7f00, 0xc4);
+		cpcVm.call(0xbc06, 0x40);
+		screenWrites.length = 0;
+		cpcVm.memory(0x7ff8);
+		cpcVm.symbolAfter(255);
+
+		assert.deepEqual(screenWrites, []);
+	});
+
 	QUnit.test("vmReset", function (assert) {
 		const cpcVm = that.cpcVm;
 
 		cpcVm.vmReset();
 		assert.ok(cpcVm, "defined");
+	});
+
+	QUnit.test("POS #8 tracks printer position and line breaks", function (assert) {
+		const cpcVm = that.cpcVm;
+
+		cpcVm.vmReset();
+		assert.strictEqual(cpcVm.pos(8), 1);
+		cpcVm.print(8, "AB");
+		assert.strictEqual(cpcVm.pos(8), 3);
+
+		cpcVm.print(8, "\x01C");
+		assert.strictEqual(cpcVm.pos(8), 4);
+
+		cpcVm.print(8, "\r\n");
+		assert.strictEqual(cpcVm.pos(8), 1);
+
+		cpcVm.print(8, "D\n");
+		assert.strictEqual(cpcVm.pos(8), 1);
+	});
+
+	QUnit.test("POS #8 follows printer width auto-wrap", function (assert) {
+		const cpcVm = that.cpcVm;
+
+		cpcVm.vmReset();
+		cpcVm.width(3);
+		cpcVm.print(8, "abcd");
+
+		assert.strictEqual(cpcVm.pos(8), 2);
 	});
 
 	QUnit.test("RUN defers binary data loading until after VM reset", function (assert) {
