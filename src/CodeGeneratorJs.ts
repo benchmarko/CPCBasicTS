@@ -65,7 +65,7 @@ export class CodeGeneratorJs {
 	private countMap: Record<string, number> = {};
 
 	// for evaluate:
-	private variables: Variables = {} as Variables; // will be set later
+	private variables: Variables = {} as Partial<Variables> as Variables; // will be set later
 	private defScopeArgs?: Record<string, boolean>;
 	private defintDefstrTypes: VariableTypeMap = {};
 

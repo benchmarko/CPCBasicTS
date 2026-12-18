@@ -5,7 +5,7 @@ import { View } from "./View";
 
 export class UI implements IUI {
 	private view: View = new View();
-	private controller = {} as Controller;
+	private controller = {} as Partial<Controller> as Controller;
 
 	private static fnDecodeUri(s: string): string {
 		let decoded = "";

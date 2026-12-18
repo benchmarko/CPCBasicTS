@@ -3,6 +3,27 @@ import globals from "globals";
 import tsPlugin from "@typescript-eslint/eslint-plugin";
 import tsParser from "@typescript-eslint/parser";
 
+// Typed rules reported as warnings (ported from LocoBasic); rules disabled below stay off
+const typedLintWarnings = {
+	"@typescript-eslint/no-confusing-void-expression": "warn",
+	"@typescript-eslint/no-deprecated": "warn",
+	"@typescript-eslint/no-floating-promises": "warn",
+	"@typescript-eslint/no-implied-eval": "warn",
+	"@typescript-eslint/no-misused-promises": "warn",
+	"@typescript-eslint/no-unsafe-argument": "warn",
+	"@typescript-eslint/no-unsafe-assignment": "warn",
+	"@typescript-eslint/no-unsafe-call": "warn",
+	"@typescript-eslint/no-unsafe-member-access": "warn",
+	"@typescript-eslint/no-unsafe-return": "warn",
+	"@typescript-eslint/no-unnecessary-boolean-literal-compare": "warn",
+	"@typescript-eslint/no-unnecessary-template-expression": "warn",
+	"@typescript-eslint/no-unnecessary-type-assertion": "warn",
+	"@typescript-eslint/no-unnecessary-type-parameters": "warn",
+	"@typescript-eslint/prefer-promise-reject-errors": "warn",
+	"@typescript-eslint/require-await": "warn",
+	"@typescript-eslint/restrict-template-expressions": "warn"
+};
+
 export default [
 	{
 		ignores: [
@@ -89,5 +110,9 @@ export default [
 			"prefer-spread": "off",
 			"max-depth": "warn"
 		}
+	},
+	{
+		files: ["src/**/*.ts"],
+		rules: typedLintWarnings
 	}
 ];

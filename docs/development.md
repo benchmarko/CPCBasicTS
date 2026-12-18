@@ -105,6 +105,22 @@ npm run build
 npm test
 ```
 
+`npm run lint` runs both `npm run lint:eslint` (ESLint on `src`) and
+`npm run typecheck` (`tsc` for `src/test/tsconfig.json`, which also covers the
+tests). Both always run, so a failure in one does not hide the other; the
+command exits non-zero if either fails. ESLint uses the typed
+`strict-type-checked` rules for `src`. The typed rules listed in
+`typedLintWarnings` in `eslint.config.mjs` (unsafe `any` use, floating promises,
+deprecated APIs, and similar) are reported as warnings; this list is ported from
+LocoBasic. Rules that the config turns off explicitly, such as
+`no-unnecessary-condition`, stay off.
+
+When mocking a class in tests or using a placeholder, cast through `Partial`
+(`{...} as Partial<Foo> as Foo`) to satisfy
+`no-unsafe-class-instance-assignment`. Do not use `as unknown as Foo`, because
+it removes the contextual typing of the mock's methods. Methods in such mocks
+that use `this` need an explicit `this: Foo` parameter.
+
 `npm run build` performs separate TypeScript checks, Rollup bundling, copies
 static/test assets into `dist/`, and updates version metadata. `npm test` runs
 the built QUnit bundle, so build first when tests need to reflect source
