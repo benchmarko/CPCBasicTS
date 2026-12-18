@@ -4029,9 +4029,20 @@ export class CpcVm implements ICpcVm {
 			minCharHimem = CpcVm.maxHimem;
 			this.maxCharHimem = minCharHimem;
 		}
-		// TODO: Copy char data to screen memory, if screen starts at 0x4000 and chardata is in that range (and ram 0 is selected)
 		this.minCustomChar = char;
 		this.minCharHimem = minCharHimem;
+
+		if (this.screenPage === 1 && this.ramSelect === 0) {
+			const start = Math.max(this.minCharHimem + 1, 0x4000),
+				end = Math.min(this.maxCharHimem, 0x7fff);
+
+			for (let addr = start; addr <= end; addr += 1) {
+				const byte = this.vmGetCharDataByte(addr);
+
+				this.mem[addr] = byte;
+				this.canvas.setByte(addr, byte);
+			}
+		}
 	}
 
 	private tab(stream: number, n: number): string { // special tab function with additional parameter stream, which is called delayed by print (ROM &F280)

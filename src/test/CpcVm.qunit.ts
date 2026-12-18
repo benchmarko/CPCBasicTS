@@ -3452,6 +3452,67 @@ QUnit.module("CpcVm: vm functions", function (hooks) {
 		assert.ok(cpcVm, "defined");
 	});
 
+	QUnit.test("symbolAfter copies character data overlapping screen page 1", function (assert) {
+		const screenBytes = new Map<number, number>(),
+			screenWrites: [number, number][] = [],
+			charData = [0x18, 0x3c, 0x66, 0x66, 0x7e, 0x66, 0x66, 0x00],
+			canvas = {
+				...mockCanvas,
+				getByte: (addr: number) => screenBytes.get(addr) ?? null,
+				getCharData: () => charData,
+				setByte: (addr: number, byte: number) => {
+					screenBytes.set(addr, byte);
+					screenWrites.push([addr, byte]);
+				}
+			} as ICanvasVm,
+			cpcVm = new CpcVm({
+				canvas,
+				keyboard: mockKeyboard,
+				random: mockRandom,
+				sound: mockSound,
+				variables: mockVariables,
+				quiet: true
+			});
+
+		cpcVm.call(0xbc06, 0x40);
+		screenWrites.length = 0;
+		cpcVm.memory(0x7ff8);
+		cpcVm.symbolAfter(255);
+
+		assert.deepEqual(screenWrites, charData.map((byte, i) => [0x7ff1 + i, byte]));
+		assert.strictEqual(cpcVm.peek(0x7ff1), charData[0]);
+	});
+
+	QUnit.test("symbolAfter does not copy character data to a banked screen page", function (assert) {
+		const screenBytes = new Map<number, number>(),
+			screenWrites: [number, number][] = [],
+			canvas = {
+				...mockCanvas,
+				getByte: (addr: number) => screenBytes.get(addr) ?? null,
+				getCharData: () => [0x18, 0x3c, 0x66, 0x66, 0x7e, 0x66, 0x66, 0x00],
+				setByte: (addr: number, byte: number) => {
+					screenBytes.set(addr, byte);
+					screenWrites.push([addr, byte]);
+				}
+			} as ICanvasVm,
+			cpcVm = new CpcVm({
+				canvas,
+				keyboard: mockKeyboard,
+				random: mockRandom,
+				sound: mockSound,
+				variables: mockVariables,
+				quiet: true
+			});
+
+		cpcVm.out(0x7f00, 0xc4);
+		cpcVm.call(0xbc06, 0x40);
+		screenWrites.length = 0;
+		cpcVm.memory(0x7ff8);
+		cpcVm.symbolAfter(255);
+
+		assert.deepEqual(screenWrites, []);
+	});
+
 	QUnit.test("vmReset", function (assert) {
 		const cpcVm = that.cpcVm;
 
