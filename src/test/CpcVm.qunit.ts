@@ -3520,6 +3520,34 @@ QUnit.module("CpcVm: vm functions", function (hooks) {
 		assert.ok(cpcVm, "defined");
 	});
 
+	QUnit.test("POS #8 tracks printer position and line breaks", function (assert) {
+		const cpcVm = that.cpcVm;
+
+		cpcVm.vmReset();
+		assert.strictEqual(cpcVm.pos(8), 1);
+		cpcVm.print(8, "AB");
+		assert.strictEqual(cpcVm.pos(8), 3);
+
+		cpcVm.print(8, "\x01C");
+		assert.strictEqual(cpcVm.pos(8), 4);
+
+		cpcVm.print(8, "\r\n");
+		assert.strictEqual(cpcVm.pos(8), 1);
+
+		cpcVm.print(8, "D\n");
+		assert.strictEqual(cpcVm.pos(8), 1);
+	});
+
+	QUnit.test("POS #8 follows printer width auto-wrap", function (assert) {
+		const cpcVm = that.cpcVm;
+
+		cpcVm.vmReset();
+		cpcVm.width(3);
+		cpcVm.print(8, "abcd");
+
+		assert.strictEqual(cpcVm.pos(8), 2);
+	});
+
 	QUnit.test("RUN defers binary data loading until after VM reset", function (assert) {
 		const cpcVm = that.cpcVm;
 

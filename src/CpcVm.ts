@@ -1254,6 +1254,25 @@ export class CpcVm implements ICpcVm {
 		this.outBuffer += CpcVm.vmWithControlCodes(s);
 	}
 
+	private vmPrintToPrinter(s: string) {
+		const win = this.windowDataList[8],
+			width = win.right - win.left;
+
+		for (let i = 0; i < s.length; i += 1) {
+			const charCode = s.charCodeAt(i);
+
+			if (charCode === 0x0d || charCode === 0x0a) {
+				win.pos = 0;
+			} else if (charCode >= 0x20) {
+				if (width < 255 && win.pos === width) {
+					win.pos = 0;
+				}
+				win.pos += 1;
+			}
+		}
+		this.vmPrint2OutBuffer(s);
+	}
+
 	private vmDrawMovePlot(type: string, gPen?: number, gColMode?: number) {
 		if (gPen !== undefined) {
 			gPen = this.vmInRangeRound(gPen, 0, 15, type);
@@ -3150,7 +3169,7 @@ export class CpcVm implements ICpcVm {
 		if (stream < 8) {
 			pos = this.vmGetAllowedPosOrVpos(stream, false) + 1; // get allowed pos
 		} else if (stream === 8) { // printer position (starting with 1)
-			pos = 1; // TODO
+			pos = this.windowDataList[stream].pos + 1;
 		} else { // stream 9: number of characters written since last CR (\r), \n in CpcEmu, starting with one)
 			const win = this.windowDataList[stream];
 
@@ -3503,7 +3522,7 @@ export class CpcVm implements ICpcVm {
 				}
 				this.vmPrint2OutBuffer(str); // console
 			} else if (stream === 8) { // printer?
-				this.vmPrint2OutBuffer(str); // put also in console
+				this.vmPrintToPrinter(str);
 			} else { // stream === 9
 				const lastCrPos = buf.lastIndexOf("\r");
 
@@ -4352,7 +4371,7 @@ export class CpcVm implements ICpcVm {
 			}
 			this.vmPrint2OutBuffer(str + "\n"); // console
 		} else if (stream === 8) { // printer?
-			this.vmPrint2OutBuffer(str + "\n"); // console
+			this.vmPrintToPrinter(str + "\n");
 		} else if (stream === 9) {
 			this.outFile.stream = stream;
 			if (!this.outFile.open) {
