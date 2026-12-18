@@ -498,7 +498,7 @@ function testCheckMeta(input: string) {
 		// remove EOF character(s) (0x1a) from the end of file
 		input = input.replace(/\x1a+$/, ""); // eslint-disable-line no-control-regex
 	} else if (type === "G") { // Hisoft Devpac GENA3 Z80 Assember
-		input = asmGena3Convert(input); // TODO
+		input = asmGena3Convert(input);
 	}
 	return input;
 }

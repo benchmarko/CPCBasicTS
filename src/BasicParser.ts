@@ -501,8 +501,7 @@ export class BasicParser {
 		while (rbp < (s.lbp || 0)) { // as long as the right binding power is less than the left binding power of the next token...
 			this.advance();
 			if (!s.led) {
-				throw this.composeError(Error(), "Unexpected token", t.type, t.pos);
-				// TODO: How to get this error?
+				throw this.composeError(Error(), "Unexpected token (internal error)", t.type, t.pos);
 			}
 			left = s.led(left); // ...the led method is invoked on the following token (infix and suffix operators), can be recursive
 			t = this.token;
@@ -1156,7 +1155,6 @@ export class BasicParser {
 			this.fnChangeNumber2LineNumber(this.token);
 		}
 
-		// TODO: data line as separate statement is taken
 		while (this.token.type !== "(eol)" && this.token.type !== "(end)") {
 			node.args.push(this.token); // collect tokens unchecked, may contain syntax error
 			this.advance();

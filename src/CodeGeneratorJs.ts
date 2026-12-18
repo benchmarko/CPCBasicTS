@@ -1081,10 +1081,6 @@ export class CodeGeneratorJs {
 			endName = "v." + endName;
 		}
 
-		if (varName.indexOf("v[") === 0) { // untyped?
-			// TODO
-		}
-
 		let stepName: string | undefined;
 
 		if (!stepIsIntConst) {
@@ -1278,7 +1274,6 @@ export class CodeGeneratorJs {
 		}
 		this.assign(node.right);
 		node.pv = node.right.pv;
-		node.pt = node.right.pt; // TODO: Do we need this?
 	}
 	private list(node: CodeNode) {
 		const nodeArgs = this.fnParseArgs(node.args); // or: fnCommandWithGoto
