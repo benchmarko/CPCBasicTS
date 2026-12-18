@@ -7,6 +7,7 @@
 import { ViewID } from "./UiConstants";
 import { UiUtils } from "./UiUtils";
 import { View } from "./View";
+import { copyScreenWithCrtcOffset, storeCrtcPaddingByte } from "./CrtcScreen";
 import type { CanvasOptions, ICanvas } from "./UiInterfaces";
 import type { ICanvasVm, CanvasCharType } from "../Interfaces";
 
@@ -46,6 +47,7 @@ export class Canvas implements ICanvas, ICanvasVm {
 	private borderWidth = 4;
 
 	private readonly dataset8: Uint8Array;
+	private readonly screenMemory = new Uint8Array(0x4000);
 
 	private needUpdate = false;
 
@@ -368,18 +370,11 @@ export class Canvas implements ICanvas, ICanvasVm {
 	}
 
 	private copy2Canvas32bitWithOffset() {
-		const dataset8 = this.dataset8,
-			data32 = this.data32 as Uint32Array,
+		const data32 = this.data32 as Uint32Array,
 			pen2Color32 = this.pen2Color32 as Uint32Array,
 			offset = this.offset;
 
-		for (let i = 0; i < data32.length - offset; i += 1) {
-			data32[i + offset] = pen2Color32[dataset8[i]];
-		}
-
-		for (let i = data32.length - offset; i < data32.length; i += 1) {
-			data32[i + offset - data32.length] = pen2Color32[dataset8[i]];
-		}
+		copyScreenWithCrtcOffset(this.dataset8, data32, pen2Color32, this.screenMemory, this.width, this.height, this.modeData.pixelHeight, this.mode, offset);
 
 		this.ctx.putImageData(this.imageData, 0, 0);
 	}
@@ -395,9 +390,7 @@ export class Canvas implements ICanvas, ICanvasVm {
 
 	setScreenOffset(offset: number): void {
 		if (offset) {
-			// TODO
-			offset = (offset % 80) * 8 + ((offset / 80) | 0) * 80 * 16 * 8; // eslint-disable-line no-bitwise
-			offset = 640 * 400 - offset;
+			offset &= 0x7ff; // eslint-disable-line no-bitwise
 		}
 
 		if (offset !== this.offset) {
@@ -828,6 +821,8 @@ export class Canvas implements ICanvas, ICanvasVm {
 			y = (((addr & 0x3800) / 0x800) + (((addr & 0x7ff) / 80) | 0) * 8) * pixelHeight;
 		let gPen: number;
 
+		const isPaddingByte = storeCrtcPaddingByte(this.screenMemory, addr, byte);
+
 		if (y < this.height) { // only if in visible range
 			if (mode === 0) {
 				gPen = ((byte << 2) & 0x08) | ((byte >> 3) & 0x04) | ((byte >> 2) & 0x02) | ((byte >> 7) & 0x01); // b1,b5,b3,b7 (left pixel)
@@ -853,6 +848,9 @@ export class Canvas implements ICanvas, ICanvasVm {
 				this.setNeedUpdate();
 			} else { // mode === 3 (not supported)
 			}
+		}
+		if (isPaddingByte) {
+			this.setNeedUpdate();
 		}
 		/* eslint-enable no-bitwise */
 	}
