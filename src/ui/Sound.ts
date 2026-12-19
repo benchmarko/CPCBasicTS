@@ -23,6 +23,7 @@ export class Sound {
 	private isActivatedByUserFlag = false;
 	private contextNotAvailable = false;
 	private contextStartTime = 0;
+	private simulationStartTime = 0;
 	private context?: AudioContext;
 	private mergerNode?: ChannelMergerNode;
 	private readonly gainNodes: GainNode[] = [];
@@ -110,6 +111,7 @@ export class Sound {
 
 	public resetQueue(): void {
 		const queues = this.queues;
+		this.simulationStartTime = 0;
 
 		for (let i = 0; i < queues.length; i += 1) {
 			const queue = queues[i];
@@ -504,12 +506,18 @@ export class Sound {
 
 	// idea from: https://www.html5rocks.com/en/tutorials/audio/scheduling/
 	public scheduler(): void {
-		if (!this.isActivatedByUserFlag) {
+		if (this.isSoundOn && !this.isActivatedByUserFlag) {
 			return;
 		}
 
 		const context = this.context,
-			fCurrentTime = context ? context.currentTime : Date.now() / 1000 - this.contextStartTime, // use Date.now() when sound is off
+			now = Date.now() / 1000;
+
+		if (!context && !this.simulationStartTime) {
+			this.simulationStartTime = now;
+		}
+
+		const fCurrentTime = context ? context.currentTime : now - this.simulationStartTime,
 			queues = this.queues;
 		let canPlayMask = 0;
 

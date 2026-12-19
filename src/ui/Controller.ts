@@ -529,11 +529,13 @@ export class Controller implements IController {
 	}
 
 	private fnWaitSound() {
-		this.runtime.handleWaitSound(this.sound.isActivatedByUser());
+		const soundEnabled = this.model.getAllProperties().sound;
+		this.runtime.handleWaitSound(!soundEnabled || this.sound.isActivatedByUser());
 	}
 	private fnWaitKey() {
+		const soundEnabled = this.model.getAllProperties().sound;
 		const key = this.runtime.handleWaitKey(
-			() => this.sound.isActivatedByUser(),
+			() => !soundEnabled || this.sound.isActivatedByUser(),
 			(key) => { UiUtils.console.log("Wait for key:", key); }
 		);
 
