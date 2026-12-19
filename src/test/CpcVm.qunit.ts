@@ -3523,6 +3523,21 @@ QUnit.module("CpcVm: vm functions", function (hooks) {
 		assert.deepEqual(screenWrites, []);
 	});
 
+	QUnit.test("PEEK and POKE use mapped RAM when it overlaps character memory", function (assert) {
+		const cpcVm = that.cpcVm;
+
+		cpcVm.memory(0x7ff8);
+		cpcVm.symbolAfter(255);
+		cpcVm.vmSetRamSelect(4);
+
+		assert.strictEqual(cpcVm.peek(0x7ff1), 0);
+		cpcVm.poke(0x7ff1, 0x55);
+		assert.strictEqual(cpcVm.peek(0x7ff1), 0x55);
+
+		cpcVm.vmSetRamSelect(0);
+		assert.strictEqual(cpcVm.peek(0x7ff1), 0x18);
+	});
+
 	QUnit.test("vmReset", function (assert) {
 		const cpcVm = that.cpcVm;
 

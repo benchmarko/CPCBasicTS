@@ -30271,6 +30271,47 @@
 	};
 	let View = _View;
 
+	const bytesPerRow = 80;
+	const bytesPerRasterBank = 2048;
+	const visibleBytesPerRasterBank = bytesPerRow * 25;
+	function storeCrtcPaddingByte(screenMemory, addr, byte) {
+	  const bankAddress = addr & bytesPerRasterBank - 1;
+	  if (bankAddress < visibleBytesPerRasterBank) {
+	    return false;
+	  }
+	  screenMemory[addr & 16383] = byte;
+	  return true;
+	}
+	function getPixelFromByte(byte, pixel, mode) {
+	  if (mode === 0) {
+	    const firstBit = pixel < 4 ? 1 : 0;
+	    return (byte >> firstBit & 1) << 3 | (byte >> firstBit + 4 & 1) << 2 | (byte >> firstBit + 2 & 1) << 1 | byte >> firstBit + 6 & 1;
+	  }
+	  if (mode === 1) {
+	    const pixelPair = pixel >> 1;
+	    return (byte >> 3 - pixelPair & 1) << 1 | byte >> 7 - pixelPair & 1;
+	  }
+	  if (mode === 2) {
+	    return byte >> 7 - pixel & 1;
+	  }
+	  return 0;
+	}
+	function copyScreenWithCrtcOffset(dataset8, data32, pen2Color32, screenMemory, width, height, pixelHeight, mode, offset) {
+	  const screenLines = Math.floor(height / pixelHeight), byteColumns = width / 8;
+	  for (let screenLine = 0; screenLine < screenLines; screenLine += 1) {
+	    const rasterBank = screenLine % 8, row = Math.floor(screenLine / 8), destY = screenLine * pixelHeight;
+	    for (let byteColumn = 0; byteColumn < byteColumns; byteColumn += 1) {
+	      const sourceAddress = offset + row * bytesPerRow + byteColumn & bytesPerRasterBank - 1, sourceX = sourceAddress % bytesPerRow * 8, sourceRow = Math.floor(sourceAddress / bytesPerRow), sourceY = (sourceRow * 8 + rasterBank) * pixelHeight, destBase = destY * width + byteColumn * 8, sourceBase = sourceY * width + sourceX, isPadding = sourceAddress >= visibleBytesPerRasterBank, paddingByte = isPadding ? screenMemory[rasterBank * bytesPerRasterBank + sourceAddress] : 0;
+	      for (let pixel = 0; pixel < 8; pixel += 1) {
+	        const pen = isPadding ? getPixelFromByte(paddingByte, pixel, mode) : dataset8[sourceBase + pixel], color = pen2Color32[pen];
+	        for (let rowOffset = 0; rowOffset < pixelHeight; rowOffset += 1) {
+	          data32[destBase + pixel + rowOffset * width] = color;
+	        }
+	      }
+	    }
+	  }
+	}
+
 	const _Canvas = class _Canvas {
 	  constructor(options) {
 	    this.fps = 15;
@@ -30284,6 +30325,7 @@
 	    this.maskFirst = 1;
 	    this.offset = 0;
 	    this.borderWidth = 4;
+	    this.screenMemory = new Uint8Array(16384);
 	    this.needUpdate = false;
 	    this.colorValues = [];
 	    this.currentInks = [];
@@ -30463,13 +30505,8 @@
 	    this.ctx.putImageData(this.imageData, 0, 0);
 	  }
 	  copy2Canvas32bitWithOffset() {
-	    const dataset8 = this.dataset8, data32 = this.data32, pen2Color32 = this.pen2Color32, offset = this.offset;
-	    for (let i = 0; i < data32.length - offset; i += 1) {
-	      data32[i + offset] = pen2Color32[dataset8[i]];
-	    }
-	    for (let i = data32.length - offset; i < data32.length; i += 1) {
-	      data32[i + offset - data32.length] = pen2Color32[dataset8[i]];
-	    }
+	    const data32 = this.data32, pen2Color32 = this.pen2Color32, offset = this.offset;
+	    copyScreenWithCrtcOffset(this.dataset8, data32, pen2Color32, this.screenMemory, this.width, this.height, this.modeData.pixelHeight, this.mode, offset);
 	    this.ctx.putImageData(this.imageData, 0, 0);
 	  }
 	  getCopy2CanvasFunction(offset) {
@@ -30481,8 +30518,7 @@
 	  }
 	  setScreenOffset(offset) {
 	    if (offset) {
-	      offset = offset % 80 * 8 + (offset / 80 | 0) * 80 * 16 * 8;
-	      offset = 640 * 400 - offset;
+	      offset &= 2047;
 	    }
 	    if (offset !== this.offset) {
 	      this.offset = offset;
@@ -30770,6 +30806,7 @@
 	  setByte(addr, byte) {
 	    const mode = this.mode, pixelWidth = this.modeData.pixelWidth, pixelHeight = this.modeData.pixelHeight, x = (addr & 2047) % 80 * 8, y = ((addr & 14336) / 2048 + ((addr & 2047) / 80 | 0) * 8) * pixelHeight;
 	    let gPen;
+	    const isPaddingByte = storeCrtcPaddingByte(this.screenMemory, addr, byte);
 	    if (y < this.height) {
 	      if (mode === 0) {
 	        gPen = byte << 2 & 8 | byte >> 3 & 4 | byte >> 2 & 2 | byte >> 7 & 1;
@@ -30794,6 +30831,9 @@
 	        }
 	        this.setNeedUpdate();
 	      } else ;
+	    }
+	    if (isPaddingByte) {
+	      this.setNeedUpdate();
 	    }
 	  }
 	  // https://de.wikipedia.org/wiki/Bresenham-Algorithmus

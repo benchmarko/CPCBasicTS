@@ -3096,7 +3096,7 @@ export class CpcVm implements ICpcVm {
 		} else if (page === 1 && this.ramSelect) { // memory mapped RAM with page 1=0x4000..0x7fff?
 			addr = (this.ramSelect - 1) * 0x4000 + 0x10000 + addr;
 			byte = this.mem[addr] || 0;
-		} else if (addr > this.minCharHimem && addr <= this.maxCharHimem) { // character map; TODO: can also be in memory mapped area
+		} else if (addr > this.minCharHimem && addr <= this.maxCharHimem) { // character map
 			byte = this.vmGetCharDataByte(addr);
 		} else {
 			byte = this.mem[addr] || 0;
@@ -3155,7 +3155,7 @@ export class CpcVm implements ICpcVm {
 			addr = (this.ramSelect - 1) * 0x4000 + 0x10000 + addr;
 		} else if (page === this.screenPage) { // screen memory page?
 			this.canvas.setByte(addr, byte); // write byte also to screen memory
-		} else if (addr > this.minCharHimem && addr <= this.maxCharHimem) { // character map; TODO: can also be in memory mapped area
+		} else if (addr > this.minCharHimem && addr <= this.maxCharHimem) { // character map
 			this.vmSetCharDataByte(addr, byte);
 		}
 		this.mem[addr] = byte;

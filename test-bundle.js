@@ -37473,6 +37473,47 @@
 	};
 	let View = _View;
 
+	const bytesPerRow = 80;
+	const bytesPerRasterBank = 2048;
+	const visibleBytesPerRasterBank = bytesPerRow * 25;
+	function storeCrtcPaddingByte(screenMemory, addr, byte) {
+	  const bankAddress = addr & bytesPerRasterBank - 1;
+	  if (bankAddress < visibleBytesPerRasterBank) {
+	    return false;
+	  }
+	  screenMemory[addr & 16383] = byte;
+	  return true;
+	}
+	function getPixelFromByte(byte, pixel, mode) {
+	  if (mode === 0) {
+	    const firstBit = pixel < 4 ? 1 : 0;
+	    return (byte >> firstBit & 1) << 3 | (byte >> firstBit + 4 & 1) << 2 | (byte >> firstBit + 2 & 1) << 1 | byte >> firstBit + 6 & 1;
+	  }
+	  if (mode === 1) {
+	    const pixelPair = pixel >> 1;
+	    return (byte >> 3 - pixelPair & 1) << 1 | byte >> 7 - pixelPair & 1;
+	  }
+	  if (mode === 2) {
+	    return byte >> 7 - pixel & 1;
+	  }
+	  return 0;
+	}
+	function copyScreenWithCrtcOffset(dataset8, data32, pen2Color32, screenMemory, width, height, pixelHeight, mode, offset) {
+	  const screenLines = Math.floor(height / pixelHeight), byteColumns = width / 8;
+	  for (let screenLine = 0; screenLine < screenLines; screenLine += 1) {
+	    const rasterBank = screenLine % 8, row = Math.floor(screenLine / 8), destY = screenLine * pixelHeight;
+	    for (let byteColumn = 0; byteColumn < byteColumns; byteColumn += 1) {
+	      const sourceAddress = offset + row * bytesPerRow + byteColumn & bytesPerRasterBank - 1, sourceX = sourceAddress % bytesPerRow * 8, sourceRow = Math.floor(sourceAddress / bytesPerRow), sourceY = (sourceRow * 8 + rasterBank) * pixelHeight, destBase = destY * width + byteColumn * 8, sourceBase = sourceY * width + sourceX, isPadding = sourceAddress >= visibleBytesPerRasterBank, paddingByte = isPadding ? screenMemory[rasterBank * bytesPerRasterBank + sourceAddress] : 0;
+	      for (let pixel = 0; pixel < 8; pixel += 1) {
+	        const pen = isPadding ? getPixelFromByte(paddingByte, pixel, mode) : dataset8[sourceBase + pixel], color = pen2Color32[pen];
+	        for (let rowOffset = 0; rowOffset < pixelHeight; rowOffset += 1) {
+	          data32[destBase + pixel + rowOffset * width] = color;
+	        }
+	      }
+	    }
+	  }
+	}
+
 	const _Canvas = class _Canvas {
 	  constructor(options) {
 	    this.fps = 15;
@@ -37486,6 +37527,7 @@
 	    this.maskFirst = 1;
 	    this.offset = 0;
 	    this.borderWidth = 4;
+	    this.screenMemory = new Uint8Array(16384);
 	    this.needUpdate = false;
 	    this.colorValues = [];
 	    this.currentInks = [];
@@ -37665,13 +37707,8 @@
 	    this.ctx.putImageData(this.imageData, 0, 0);
 	  }
 	  copy2Canvas32bitWithOffset() {
-	    const dataset8 = this.dataset8, data32 = this.data32, pen2Color32 = this.pen2Color32, offset = this.offset;
-	    for (let i = 0; i < data32.length - offset; i += 1) {
-	      data32[i + offset] = pen2Color32[dataset8[i]];
-	    }
-	    for (let i = data32.length - offset; i < data32.length; i += 1) {
-	      data32[i + offset - data32.length] = pen2Color32[dataset8[i]];
-	    }
+	    const data32 = this.data32, pen2Color32 = this.pen2Color32, offset = this.offset;
+	    copyScreenWithCrtcOffset(this.dataset8, data32, pen2Color32, this.screenMemory, this.width, this.height, this.modeData.pixelHeight, this.mode, offset);
 	    this.ctx.putImageData(this.imageData, 0, 0);
 	  }
 	  getCopy2CanvasFunction(offset) {
@@ -37683,8 +37720,7 @@
 	  }
 	  setScreenOffset(offset) {
 	    if (offset) {
-	      offset = offset % 80 * 8 + (offset / 80 | 0) * 80 * 16 * 8;
-	      offset = 640 * 400 - offset;
+	      offset &= 2047;
 	    }
 	    if (offset !== this.offset) {
 	      this.offset = offset;
@@ -37972,6 +38008,7 @@
 	  setByte(addr, byte) {
 	    const mode = this.mode, pixelWidth = this.modeData.pixelWidth, pixelHeight = this.modeData.pixelHeight, x = (addr & 2047) % 80 * 8, y = ((addr & 14336) / 2048 + ((addr & 2047) / 80 | 0) * 8) * pixelHeight;
 	    let gPen;
+	    const isPaddingByte = storeCrtcPaddingByte(this.screenMemory, addr, byte);
 	    if (y < this.height) {
 	      if (mode === 0) {
 	        gPen = byte << 2 & 8 | byte >> 3 & 4 | byte >> 2 & 2 | byte >> 7 & 1;
@@ -37996,6 +38033,9 @@
 	        }
 	        this.setNeedUpdate();
 	      } else ;
+	    }
+	    if (isPaddingByte) {
+	      this.setNeedUpdate();
 	    }
 	  }
 	  // https://de.wikipedia.org/wiki/Bresenham-Algorithmus
@@ -54739,6 +54779,57 @@
 	  });
 	});
 
+	QUnit.module("CrtcScreen");
+	QUnit.test("CRTC offsets follow byte addresses across screen rows", (assert) => {
+	  const width = 640, height = 400, pixelHeight = 2, dataset8 = new Uint8Array(width * height), data32 = new Uint32Array(width * height), pen2Color32 = new Uint32Array(16), screenMemory = new Uint8Array(16384);
+	  for (let pen = 0; pen < pen2Color32.length; pen += 1) {
+	    pen2Color32[pen] = pen + 100;
+	  }
+	  for (let screenLine = 0; screenLine < height / pixelHeight; screenLine += 1) {
+	    const rasterBank = screenLine % 8, row = Math.floor(screenLine / 8), y = screenLine * pixelHeight;
+	    for (let byteColumn = 0; byteColumn < 80; byteColumn += 1) {
+	      const pen = (row * 5 + rasterBank * 3 + byteColumn) % 16;
+	      for (let rowOffset = 0; rowOffset < pixelHeight; rowOffset += 1) {
+	        dataset8.fill(pen, (y + rowOffset) * width + byteColumn * 8, (y + rowOffset) * width + (byteColumn + 1) * 8);
+	      }
+	    }
+	  }
+	  copyScreenWithCrtcOffset(dataset8, data32, pen2Color32, screenMemory, width, height, pixelHeight, 0, 2);
+	  assert.strictEqual(data32[0], 102, "first destination byte starts at source byte 2");
+	  assert.strictEqual(data32[624], 105, "source byte address 80 advances to the next CPC character row");
+	  assert.strictEqual(data32[width + 624], 105, "pixel-height replication is preserved");
+	});
+	QUnit.test("CRTC offsets render padding bytes and wrap within each raster bank", (assert) => {
+	  const width = 640, height = 400, pixelHeight = 2, dataset8 = new Uint8Array(width * height), data32 = new Uint32Array(width * height), pen2Color32 = new Uint32Array(2), screenMemory = new Uint8Array(16384);
+	  pen2Color32[1] = 1;
+	  dataset8.fill(1, 0, 8);
+	  dataset8.fill(1, 2 * width, 2 * width + 8);
+	  assert.true(storeCrtcPaddingByte(screenMemory, 2046, 128), "stores the final visible-bank gap byte");
+	  assert.true(storeCrtcPaddingByte(screenMemory, 2047, 1), "stores the last byte in a raster bank");
+	  assert.true(storeCrtcPaddingByte(screenMemory, 4094, 64), "stores padding for the next raster bank");
+	  assert.false(storeCrtcPaddingByte(screenMemory, 1999, 255), "does not duplicate visible screen bytes");
+	  copyScreenWithCrtcOffset(dataset8, data32, pen2Color32, screenMemory, width, height, pixelHeight, 2, 2046);
+	  assert.strictEqual(data32[0], 1, "padding byte data is decoded at the left edge");
+	  assert.strictEqual(data32[1], 0, "padding byte pixels retain their encoded bit order");
+	  assert.strictEqual(data32[8], 0, "the next padding byte follows the first");
+	  assert.strictEqual(data32[15], 1, "the final pixel of the padding byte is decoded");
+	  assert.strictEqual(data32[16], 1, "the CRTC address wraps to the start of the same bank");
+	  assert.strictEqual(data32[2 * width], 0, "each raster bank reads its own padding memory");
+	  assert.strictEqual(data32[2 * width + 1], 1, "the next bank's padding byte is decoded independently");
+	});
+	QUnit.test("padding bytes are decoded in CPC mode 0", (assert) => {
+	  const width = 640, height = 400, pixelHeight = 2, dataset8 = new Uint8Array(width * height), data32 = new Uint32Array(width * height), pen2Color32 = new Uint32Array(16), screenMemory = new Uint8Array(16384);
+	  for (let pen = 0; pen < pen2Color32.length; pen += 1) {
+	    pen2Color32[pen] = pen + 100;
+	  }
+	  storeCrtcPaddingByte(screenMemory, 2046, 128);
+	  copyScreenWithCrtcOffset(dataset8, data32, pen2Color32, screenMemory, width, height, pixelHeight, 0, 2046);
+	  assert.strictEqual(data32[0], 101, "mode 0's left pixel receives the high bit");
+	  assert.strictEqual(data32[3], 101, "mode 0 pixel width is preserved");
+	  assert.strictEqual(data32[4], 100, "mode 0's right pixel uses its own encoded bits");
+	  assert.strictEqual(data32[7], 100, "the byte still occupies eight screen pixels");
+	});
+
 	const allTests$6 = {
 	  numbers: {
 	    "a=1": "a=1",
@@ -62514,6 +62605,17 @@
 	    cpcVm.memory(32760);
 	    cpcVm.symbolAfter(255);
 	    assert.deepEqual(screenWrites, []);
+	  });
+	  QUnit.test("PEEK and POKE use mapped RAM when it overlaps character memory", function(assert) {
+	    const cpcVm = that.cpcVm;
+	    cpcVm.memory(32760);
+	    cpcVm.symbolAfter(255);
+	    cpcVm.vmSetRamSelect(4);
+	    assert.strictEqual(cpcVm.peek(32753), 0);
+	    cpcVm.poke(32753, 85);
+	    assert.strictEqual(cpcVm.peek(32753), 85);
+	    cpcVm.vmSetRamSelect(0);
+	    assert.strictEqual(cpcVm.peek(32753), 24);
 	  });
 	  QUnit.test("vmReset", function(assert) {
 	    const cpcVm = that.cpcVm;
