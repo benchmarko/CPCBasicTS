@@ -33782,6 +33782,7 @@
 	    this.isActivatedByUserFlag = false;
 	    this.contextNotAvailable = false;
 	    this.contextStartTime = 0;
+	    this.simulationStartTime = 0;
 	    this.gainNodes = [];
 	    this.oscillators = [];
 	    // 3 oscillators left, middle, right
@@ -33851,6 +33852,7 @@
 	  }
 	  resetQueue() {
 	    const queues = this.queues;
+	    this.simulationStartTime = 0;
 	    for (let i = 0; i < queues.length; i += 1) {
 	      const queue = queues[i];
 	      queue.soundData.length = 0;
@@ -34128,10 +34130,14 @@
 	  }
 	  // idea from: https://www.html5rocks.com/en/tutorials/audio/scheduling/
 	  scheduler() {
-	    if (!this.isActivatedByUserFlag) {
+	    if (this.isSoundOn && !this.isActivatedByUserFlag) {
 	      return;
 	    }
-	    const context = this.context, fCurrentTime = context ? context.currentTime : Date.now() / 1e3 - this.contextStartTime, queues = this.queues;
+	    const context = this.context, now = Date.now() / 1e3;
+	    if (!context && !this.simulationStartTime) {
+	      this.simulationStartTime = now;
+	    }
+	    const fCurrentTime = context ? context.currentTime : now - this.simulationStartTime, queues = this.queues;
 	    let canPlayMask = 0;
 	    for (let i = 0; i < 3; i += 1) {
 	      const queue = queues[i];
@@ -36155,11 +36161,13 @@
 	    this.startMainLoop();
 	  }
 	  fnWaitSound() {
-	    this.runtime.handleWaitSound(this.sound.isActivatedByUser());
+	    const soundEnabled = this.model.getAllProperties().sound;
+	    this.runtime.handleWaitSound(!soundEnabled || this.sound.isActivatedByUser());
 	  }
 	  fnWaitKey() {
+	    const soundEnabled = this.model.getAllProperties().sound;
 	    const key = this.runtime.handleWaitKey(
-	      () => this.sound.isActivatedByUser(),
+	      () => !soundEnabled || this.sound.isActivatedByUser(),
 	      (key2) => {
 	        UiUtils.console.log("Wait for key:", key2);
 	      }
