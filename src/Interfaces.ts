@@ -259,11 +259,20 @@ export interface IModel {
 
 export type CanvasCharType = number[]; // 8 bytes char bitmap
 
+export interface CrtcDisplay {
+	columns: number
+	rows: number
+	rasters: number
+	startAddress: number
+}
+
 export interface ICanvasVm {
 	reset(): void
 	resetCustomChars(): void
 	updateCanvasImmediately(): void
 	setScreenOffset(offset: number): void
+	setCrtcDisplay?(display: CrtcDisplay | undefined, readByte: (addr: number) => number): void
+	invalidateScreen?(): void
 	updateColorsAndCanvasImmediately(inkList: number[]): void
 	updateSpeedInk(): void
 	setCustomChar(char: number, charData: CanvasCharType): void

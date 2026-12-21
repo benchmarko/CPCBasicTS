@@ -8196,6 +8196,17 @@
 	    // for resume next
 	    this.sourceMap = {};
 	    this.crtcReg = 0;
+	    this.crtcDisplayActive = false;
+	    this.fnReadScreenByte = (addr) => {
+	      const page = addr >> 14;
+	      if (page === this.screenPage) {
+	        const byte = this.canvas.getByte(addr);
+	        if (byte !== null) {
+	          return byte;
+	        }
+	      }
+	      return this.mem[addr] || 0;
+	    };
 	    this.printControlBuf = "";
 	    this.startTime = 0;
 	    this.lastRnd = 0;
@@ -8343,6 +8354,7 @@
 	    this.screenPage = 3;
 	    this.crtcReg = 0;
 	    this.crtcData.length = 0;
+	    this.crtcDisplayActive = false;
 	    this.vmResetMemory();
 	    this.symbolAfter(240);
 	    this.vmResetTimers();
@@ -8519,6 +8531,7 @@
 	  }
 	  setCanvas(canvas) {
 	    this.canvas = canvas;
+	    this.vmUpdateCrtcDisplay();
 	  }
 	  updateCanvasImmediately() {
 	    this.canvas.updateCanvasImmediately();
@@ -10243,6 +10256,11 @@
 	    this.outBuffer = "";
 	    this.canvas.setMode(mode);
 	    this.canvas.clearFullWindow();
+	    if (this.crtcDisplayActive) {
+	      this.crtcData[12] = this.screenPage << 4;
+	      this.crtcData[13] = 0;
+	      this.vmUpdateCrtcDisplay();
+	    }
 	  }
 	  move(x, y, gPen, gColMode) {
 	    x = this.vmInRangeRound(x, -32768, 32767, "MOVE");
@@ -10407,6 +10425,22 @@
 	        this.vmSetScreenBase(byte << 2 & 192);
 	      }
 	    }
+	    if (crtcReg === 1 || crtcReg === 6 || crtcReg === 9 || crtcReg === 12 || crtcReg === 13) {
+	      this.vmUpdateCrtcDisplay();
+	    }
+	  }
+	  vmUpdateCrtcDisplay() {
+	    const crtcData = this.crtcData, display = {
+	      columns: crtcData[1] ?? 40,
+	      rows: (crtcData[6] ?? 25) & 127,
+	      // eslint-disable-line no-bitwise
+	      rasters: ((crtcData[9] ?? 7) & 31) + 1,
+	      // eslint-disable-line no-bitwise
+	      startAddress: ((crtcData[12] ?? 48) & 63) << 8 | (crtcData[13] ?? 0)
+	      // eslint-disable-line no-bitwise
+	    };
+	    this.crtcDisplayActive = display.columns !== 40 || display.rows !== 25 || display.rasters !== 8 || (display.startAddress & 3072) !== 0;
+	    this.canvas.setCrtcDisplay?.(this.crtcDisplayActive ? display : void 0, this.fnReadScreenByte);
 	  }
 	  out(port, byte) {
 	    port = this.vmRound2Complement(port, "OUT");
@@ -10486,6 +10520,9 @@
 	  // put directly in memory without memory papping
 	  vmSetMem(addr, byte) {
 	    this.mem[addr] = byte;
+	    if (this.crtcDisplayActive && addr < 65536) {
+	      this.canvas.invalidateScreen?.();
+	    }
 	  }
 	  poke(addr, byte) {
 	    addr = this.vmRound2Complement(addr, "POKE address");
@@ -10498,7 +10535,7 @@
 	    } else if (addr > this.minCharHimem && addr <= this.maxCharHimem) {
 	      this.vmSetCharDataByte(addr, byte);
 	    }
-	    this.mem[addr] = byte;
+	    this.vmSetMem(addr, byte);
 	  }
 	  pos(stream) {
 	    stream = this.vmInRangeRound(stream, 0, 9, "POS");

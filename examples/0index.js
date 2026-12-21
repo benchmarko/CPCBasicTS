@@ -16,6 +16,15 @@ cpcBasic.addIndex("./examples", {
 			"title": "CPC Basic TS"
 		},
 		{
+			"key": "test/testov",
+			"title": "Test Overscan"
+		},
+		{
+			"key": "test/testov1.zip",
+			"title": "Test Overscan - Screens 1",
+			"meta": "D"
+		},
+		{
 			"key": "test/testpage",
 			"title": "Test Page TS"
 		},

@@ -1,4 +1,4 @@
-import { copyScreenWithCrtcOffset, storeCrtcPaddingByte } from "../ui/CrtcScreen";
+import { copyScreenWithCrtcDisplay, copyScreenWithCrtcOffset, storeCrtcPaddingByte } from "../ui/CrtcScreen";
 
 QUnit.module("CrtcScreen");
 
@@ -85,4 +85,55 @@ QUnit.test("padding bytes are decoded in CPC mode 0", (assert) => {
 	assert.strictEqual(data32[3], 101, "mode 0 pixel width is preserved");
 	assert.strictEqual(data32[4], 100, "mode 0's right pixel uses its own encoded bits");
 	assert.strictEqual(data32[7], 100, "the byte still occupies eight screen pixels");
+});
+
+QUnit.test("ANSHOW overscan renders every image byte across the C000-to-0000 boundary", (assert) => {
+	const width = 736,
+		height = 544,
+		memory = new Uint8Array(0x10000),
+		actual = new Uint32Array(width * height),
+		expected = new Uint32Array(width * height),
+		colors = new Uint32Array([0xff000000, 0xffffffff]);
+	let imageIndex = 0,
+		reads = 0;
+
+	for (let row = 0; row < 34; row += 1) {
+		for (let raster = 0; raster < 8; raster += 1) {
+			const address = (row < 22 ? 0xc018 + row * 92 : (row - 22) * 92) + raster * 0x800,
+				dest = (row * 8 + raster) * 2 * width;
+
+			for (let byte = 0; byte < 92; byte += 1) {
+				const value = (imageIndex * 37 + 13) % 256;
+
+				imageIndex += 1;
+				memory[address + byte] = value;
+				for (let pixel = 0; pixel < 8; pixel += 1) {
+					const pen = Math.floor(value / 2 ** (7 - pixel)) % 2;
+
+					expected[dest + byte * 8 + pixel] = colors[pen];
+					expected[dest + width + byte * 8 + pixel] = colors[pen];
+				}
+			}
+		}
+	}
+	copyScreenWithCrtcDisplay(actual, colors, { columns: 46, rows: 34, rasters: 8, startAddress: 0x3c0c }, 2, (addr) => {
+		reads += 1;
+		return memory[addr];
+	});
+	assert.strictEqual(reads, 25024, "reads exactly the reference image length");
+	assert.deepEqual(actual, expected, "all 736x544 pixels match the reference's two-page layout");
+});
+
+QUnit.test("raw CRTC rendering decodes modes 0 and 1 and honours raster height", (assert) => {
+	const colors = new Uint32Array(Array.from({ length: 16 }, (_, pen) => pen + 100)),
+		display = { columns: 1, rows: 1, rasters: 1, startAddress: 0x3000 },
+		mode0 = new Uint32Array(32),
+		mode1 = new Uint32Array(32);
+
+	copyScreenWithCrtcDisplay(mode0, colors, display, 0, () => 0xaa);
+	copyScreenWithCrtcDisplay(mode1, colors, display, 1, () => 0xaa);
+	assert.deepEqual(Array.from(mode0.slice(0, 8)), [115, 115, 115, 115, 100, 100, 100, 100]);
+	assert.deepEqual(Array.from(mode1.slice(0, 8)), [103, 103, 100, 100, 103, 103, 100, 100]);
+	assert.deepEqual(mode0.slice(0, 16), mode0.slice(16), "one raster line still has doubled display height");
+	assert.throws(() => { copyScreenWithCrtcDisplay(mode0, colors, display, 3, () => 0); }, RangeError);
 });

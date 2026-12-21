@@ -37498,6 +37498,28 @@
 	  }
 	  return 0;
 	}
+	function getCrtcByteAddress(memoryAddress, raster, byte) {
+	  return (memoryAddress & 12288) << 2 | (raster & 7) << 11 | (memoryAddress & 1023) << 1 | byte;
+	}
+	function copyScreenWithCrtcDisplay(data32, pen2Color32, display, mode, readByte) {
+	  if (mode < 0 || mode > 2) {
+	    throw new RangeError("CRTC overscan requires CPC mode 0, 1 or 2");
+	  }
+	  const width = display.columns * 16;
+	  for (let row = 0; row < display.rows; row += 1) {
+	    for (let raster = 0; raster < display.rasters; raster += 1) {
+	      const destY = (row * display.rasters + raster) * 2;
+	      for (let byteColumn = 0; byteColumn < display.columns * 2; byteColumn += 1) {
+	        const memoryAddress = display.startAddress + row * display.columns + Math.floor(byteColumn / 2) & 16383, value = readByte(getCrtcByteAddress(memoryAddress, raster, byteColumn % 2)), dest = destY * width + byteColumn * 8;
+	        for (let pixel = 0; pixel < 8; pixel += 1) {
+	          const color = pen2Color32[getPixelFromByte(value, pixel, mode)];
+	          data32[dest + pixel] = color;
+	          data32[dest + pixel + width] = color;
+	        }
+	      }
+	    }
+	  }
+	}
 	function copyScreenWithCrtcOffset(dataset8, data32, pen2Color32, screenMemory, width, height, pixelHeight, mode, offset) {
 	  const screenLines = Math.floor(height / pixelHeight), byteColumns = width / 8;
 	  for (let screenLine = 0; screenLine < screenLines; screenLine += 1) {
@@ -37563,9 +37585,11 @@
 	    if (canvas.offsetParent === null) {
 	      UiUtils.console.error("Error: canvas is not visible!");
 	    }
-	    const width = canvas.width, height = canvas.height;
+	    const width = 640, height = 400;
 	    this.width = width;
 	    this.height = height;
+	    canvas.width = width;
+	    canvas.height = height;
 	    this.dataset8 = new Uint8Array(new ArrayBuffer(width * height));
 	    this.animationTimeoutId = void 0;
 	    this.animationFrame = void 0;
@@ -37573,7 +37597,7 @@
 	      this.ctx = this.canvas.getContext("2d");
 	      this.imageData = this.ctx.getImageData(0, 0, width, height);
 	      this.littleEndian = _Canvas.isLittleEndian();
-	      this.pen2Color32 = new Uint32Array(new ArrayBuffer(_Canvas.modeData[3].pens * 4));
+	      this.pen2Color32 = new Uint32Array(new ArrayBuffer(17 * 4));
 	      this.data32 = new Uint32Array(this.imageData.data.buffer);
 	      this.hasCanvasContext = true;
 	      UiUtils.console.log("Canvas: using optimized copy2Canvas32bit, littleEndian:", this.littleEndian);
@@ -37601,6 +37625,7 @@
 	    this.canvas.style.borderColor = _Canvas.palettes[this.options.palette][this.currentInks[this.inkSet][16]];
 	  }
 	  reset() {
+	    this.setCrtcDisplay(void 0);
 	    this.changeMode(1);
 	    this.inkSet = 0;
 	    this.setDefaultInks();
@@ -37716,7 +37741,42 @@
 	      return () => {
 	      };
 	    }
+	    if (this.crtcDisplay) {
+	      return this.copy2CanvasWithCrtcDisplay;
+	    }
 	    return offset ? this.copy2Canvas32bitWithOffset : this.copy2Canvas32bit;
+	  }
+	  copy2CanvasWithCrtcDisplay() {
+	    const display = this.crtcDisplay, readByte = this.readScreenByte, data32 = this.data32, pen2Color32 = this.pen2Color32;
+	    if (!display || !readByte || !data32 || !pen2Color32) {
+	      throw new Error("CRTC display is not initialized");
+	    }
+	    if (!display.columns || !display.rows) {
+	      data32.fill(pen2Color32[16]);
+	    } else {
+	      copyScreenWithCrtcDisplay(data32, pen2Color32, display, this.mode, readByte);
+	    }
+	    this.ctx.putImageData(this.imageData, 0, 0);
+	  }
+	  setCrtcDisplay(display, readByte) {
+	    this.crtcDisplay = display;
+	    this.readScreenByte = readByte;
+	    const width = display?.columns ? display.columns * 16 : this.width, height = display?.rows ? display.rows * display.rasters * 2 : this.height;
+	    if (this.canvas.width !== width || this.canvas.height !== height) {
+	      this.canvas.width = width;
+	      this.canvas.height = height;
+	      if (this.hasCanvasContext) {
+	        this.imageData = this.ctx.createImageData(width, height);
+	        this.data32 = new Uint32Array(this.imageData.data.buffer);
+	      }
+	    }
+	    this.fnCopy2Canvas = this.getCopy2CanvasFunction(this.offset);
+	    this.setNeedUpdate();
+	  }
+	  invalidateScreen() {
+	    if (this.crtcDisplay) {
+	      this.setNeedUpdate();
+	    }
 	  }
 	  setScreenOffset(offset) {
 	    if (offset) {
@@ -37729,7 +37789,7 @@
 	    }
 	  }
 	  updateColorMap() {
-	    const colorValues = this.colorValues, currentInksInSet = this.currentInks[this.inkSet], pen2ColorMap = this.pen2ColorMap, pen2Color32 = this.pen2Color32, maxPens = 16, alpha = 255;
+	    const colorValues = this.colorValues, currentInksInSet = this.currentInks[this.inkSet], pen2ColorMap = this.pen2ColorMap, pen2Color32 = this.pen2Color32, maxPens = 17, alpha = 255;
 	    for (let i = 0; i < maxPens; i += 1) {
 	      pen2ColorMap[i] = colorValues[currentInksInSet[i]];
 	    }
@@ -44745,6 +44805,17 @@
 	    // for resume next
 	    this.sourceMap = {};
 	    this.crtcReg = 0;
+	    this.crtcDisplayActive = false;
+	    this.fnReadScreenByte = (addr) => {
+	      const page = addr >> 14;
+	      if (page === this.screenPage) {
+	        const byte = this.canvas.getByte(addr);
+	        if (byte !== null) {
+	          return byte;
+	        }
+	      }
+	      return this.mem[addr] || 0;
+	    };
 	    this.printControlBuf = "";
 	    this.startTime = 0;
 	    this.lastRnd = 0;
@@ -44892,6 +44963,7 @@
 	    this.screenPage = 3;
 	    this.crtcReg = 0;
 	    this.crtcData.length = 0;
+	    this.crtcDisplayActive = false;
 	    this.vmResetMemory();
 	    this.symbolAfter(240);
 	    this.vmResetTimers();
@@ -45068,6 +45140,7 @@
 	  }
 	  setCanvas(canvas) {
 	    this.canvas = canvas;
+	    this.vmUpdateCrtcDisplay();
 	  }
 	  updateCanvasImmediately() {
 	    this.canvas.updateCanvasImmediately();
@@ -46792,6 +46865,11 @@
 	    this.outBuffer = "";
 	    this.canvas.setMode(mode);
 	    this.canvas.clearFullWindow();
+	    if (this.crtcDisplayActive) {
+	      this.crtcData[12] = this.screenPage << 4;
+	      this.crtcData[13] = 0;
+	      this.vmUpdateCrtcDisplay();
+	    }
 	  }
 	  move(x, y, gPen, gColMode) {
 	    x = this.vmInRangeRound(x, -32768, 32767, "MOVE");
@@ -46956,6 +47034,22 @@
 	        this.vmSetScreenBase(byte << 2 & 192);
 	      }
 	    }
+	    if (crtcReg === 1 || crtcReg === 6 || crtcReg === 9 || crtcReg === 12 || crtcReg === 13) {
+	      this.vmUpdateCrtcDisplay();
+	    }
+	  }
+	  vmUpdateCrtcDisplay() {
+	    const crtcData = this.crtcData, display = {
+	      columns: crtcData[1] ?? 40,
+	      rows: (crtcData[6] ?? 25) & 127,
+	      // eslint-disable-line no-bitwise
+	      rasters: ((crtcData[9] ?? 7) & 31) + 1,
+	      // eslint-disable-line no-bitwise
+	      startAddress: ((crtcData[12] ?? 48) & 63) << 8 | (crtcData[13] ?? 0)
+	      // eslint-disable-line no-bitwise
+	    };
+	    this.crtcDisplayActive = display.columns !== 40 || display.rows !== 25 || display.rasters !== 8 || (display.startAddress & 3072) !== 0;
+	    this.canvas.setCrtcDisplay?.(this.crtcDisplayActive ? display : void 0, this.fnReadScreenByte);
 	  }
 	  out(port, byte) {
 	    port = this.vmRound2Complement(port, "OUT");
@@ -47035,6 +47129,9 @@
 	  // put directly in memory without memory papping
 	  vmSetMem(addr, byte) {
 	    this.mem[addr] = byte;
+	    if (this.crtcDisplayActive && addr < 65536) {
+	      this.canvas.invalidateScreen?.();
+	    }
 	  }
 	  poke(addr, byte) {
 	    addr = this.vmRound2Complement(addr, "POKE address");
@@ -47047,7 +47144,7 @@
 	    } else if (addr > this.minCharHimem && addr <= this.maxCharHimem) {
 	      this.vmSetCharDataByte(addr, byte);
 	    }
-	    this.mem[addr] = byte;
+	    this.vmSetMem(addr, byte);
 	  }
 	  pos(stream) {
 	    stream = this.vmInRangeRound(stream, 0, 9, "POS");
@@ -54836,6 +54933,42 @@
 	  assert.strictEqual(data32[3], 101, "mode 0 pixel width is preserved");
 	  assert.strictEqual(data32[4], 100, "mode 0's right pixel uses its own encoded bits");
 	  assert.strictEqual(data32[7], 100, "the byte still occupies eight screen pixels");
+	});
+	QUnit.test("ANSHOW overscan renders every image byte across the C000-to-0000 boundary", (assert) => {
+	  const width = 736, height = 544, memory = new Uint8Array(65536), actual = new Uint32Array(width * height), expected = new Uint32Array(width * height), colors = new Uint32Array([4278190080, 4294967295]);
+	  let imageIndex = 0, reads = 0;
+	  for (let row = 0; row < 34; row += 1) {
+	    for (let raster = 0; raster < 8; raster += 1) {
+	      const address = (row < 22 ? 49176 + row * 92 : (row - 22) * 92) + raster * 2048, dest = (row * 8 + raster) * 2 * width;
+	      for (let byte = 0; byte < 92; byte += 1) {
+	        const value = (imageIndex * 37 + 13) % 256;
+	        imageIndex += 1;
+	        memory[address + byte] = value;
+	        for (let pixel = 0; pixel < 8; pixel += 1) {
+	          const pen = Math.floor(value / 2 ** (7 - pixel)) % 2;
+	          expected[dest + byte * 8 + pixel] = colors[pen];
+	          expected[dest + width + byte * 8 + pixel] = colors[pen];
+	        }
+	      }
+	    }
+	  }
+	  copyScreenWithCrtcDisplay(actual, colors, { columns: 46, rows: 34, rasters: 8, startAddress: 15372 }, 2, (addr) => {
+	    reads += 1;
+	    return memory[addr];
+	  });
+	  assert.strictEqual(reads, 25024, "reads exactly the reference image length");
+	  assert.deepEqual(actual, expected, "all 736x544 pixels match the reference's two-page layout");
+	});
+	QUnit.test("raw CRTC rendering decodes modes 0 and 1 and honours raster height", (assert) => {
+	  const colors = new Uint32Array(Array.from({ length: 16 }, (_, pen) => pen + 100)), display = { columns: 1, rows: 1, rasters: 1, startAddress: 12288 }, mode0 = new Uint32Array(32), mode1 = new Uint32Array(32);
+	  copyScreenWithCrtcDisplay(mode0, colors, display, 0, () => 170);
+	  copyScreenWithCrtcDisplay(mode1, colors, display, 1, () => 170);
+	  assert.deepEqual(Array.from(mode0.slice(0, 8)), [115, 115, 115, 115, 100, 100, 100, 100]);
+	  assert.deepEqual(Array.from(mode1.slice(0, 8)), [103, 103, 100, 100, 103, 103, 100, 100]);
+	  assert.deepEqual(mode0.slice(0, 16), mode0.slice(16), "one raster line still has doubled display height");
+	  assert.throws(() => {
+	    copyScreenWithCrtcDisplay(mode0, colors, display, 3, () => 0);
+	  }, RangeError);
 	});
 
 	const allTests$6 = {
@@ -62629,6 +62762,42 @@
 	    const cpcVm = that.cpcVm;
 	    cpcVm.vmReset();
 	    assert.ok(cpcVm, "defined");
+	  });
+	  QUnit.test("overscan forwards full CRTC settings and reads main RAM independently of banking", function(assert) {
+	    let display, readByte, invalidations = 0;
+	    const canvas = {
+	      ...mockCanvas,
+	      getByte: (addr) => addr === 49152 ? 128 : null,
+	      setCrtcDisplay: (value, reader) => {
+	        display = value;
+	        readByte = reader;
+	      },
+	      invalidateScreen: () => {
+	        invalidations += 1;
+	      }
+	    }, vm = new CpcVm({ canvas, keyboard: mockKeyboard, random: mockRandom, sound: mockSound, variables: mockVariables, quiet: true });
+	    vm.poke(16384, 17);
+	    vm.vmSetCrtcData(1, 46);
+	    vm.vmSetCrtcData(6, 34);
+	    vm.vmSetCrtcData(12, 60);
+	    vm.vmSetCrtcData(13, 12);
+	    assert.deepEqual(display, { columns: 46, rows: 34, rasters: 8, startAddress: 15372 });
+	    assert.strictEqual(readByte?.(49152), 128, "normal screen bytes come from current canvas graphics");
+	    vm.poke(0, 85);
+	    assert.strictEqual(readByte?.(0), 85, "the second display page is read from main RAM");
+	    assert.strictEqual(invalidations, 1, "writes to the second page invalidate the display");
+	    vm.vmSetRamSelect(4);
+	    vm.poke(16384, 34);
+	    assert.strictEqual(vm.peek(16384), 34, "CPU reads the selected bank");
+	    assert.strictEqual(readByte?.(16384), 17, "CRTC still reads main RAM");
+	    assert.strictEqual(invalidations, 1, "banked writes do not invalidate main RAM display");
+	    vm.vmSetCrtcData(1, 0);
+	    assert.strictEqual(display?.columns, 0, "zero displayed columns are not replaced by defaults");
+	    vm.vmSetCrtcData(1, 40);
+	    vm.vmSetCrtcData(6, 25);
+	    vm.vmSetCrtcData(12, 48);
+	    vm.vmSetCrtcData(13, 0);
+	    assert.strictEqual(display, void 0, "restoring defaults selects the existing fast path");
 	  });
 	  QUnit.test("POS #8 tracks printer position and line breaks", function(assert) {
 	    const cpcVm = that.cpcVm;

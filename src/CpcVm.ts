@@ -4,7 +4,7 @@
 //
 
 import { Utils } from "./Utils";
-import type { CpcKeyExpansionsOptions, CustomError, ICanvasVm, ICpcVm, IKeyboard, ISound, SoundData, ToneEnvData, VolEnvData, VariableValue, VmFileParas, VmInputParas, VmLineParas, VmLineRenumParas, VmStopParas, ICpcVmRsx } from "./Interfaces";
+import type { CpcKeyExpansionsOptions, CrtcDisplay, CustomError, ICanvasVm, ICpcVm, IKeyboard, ISound, SoundData, ToneEnvData, VolEnvData, VariableValue, VmFileParas, VmInputParas, VmLineParas, VmLineRenumParas, VmStopParas, ICpcVmRsx } from "./Interfaces";
 import { Random } from "./Random";
 import { Variables, VariableMap, VarTypes, VariableTypeMap } from "./Variables";
 import { CpcVmRsx } from "./CpcVmRsx";
@@ -149,6 +149,19 @@ export class CpcVm implements ICpcVm {
 
 	private readonly crtcData: number[];
 	private crtcReg = 0;
+	private crtcDisplayActive = false;
+	private readonly fnReadScreenByte = (addr: number): number => {
+		const page = addr >> 14; // eslint-disable-line no-bitwise
+
+		if (page === this.screenPage) {
+			const byte = this.canvas.getByte(addr);
+
+			if (byte !== null) {
+				return byte;
+			}
+		}
+		return this.mem[addr] || 0;
+	};
 
 	private printControlBuf = "";
 
@@ -530,6 +543,7 @@ export class CpcVm implements ICpcVm {
 
 		this.crtcReg = 0;
 		this.crtcData.length = 0;
+		this.crtcDisplayActive = false;
 
 		this.vmResetMemory();
 		this.symbolAfter(240); // set also minCustomChar
@@ -738,6 +752,7 @@ export class CpcVm implements ICpcVm {
 
 	setCanvas(canvas: ICanvasVm) {
 		this.canvas = canvas;
+		this.vmUpdateCrtcDisplay();
 	}
 
 	updateCanvasImmediately(): void {
@@ -2835,6 +2850,11 @@ export class CpcVm implements ICpcVm {
 		this.outBuffer = ""; // clear console
 		this.canvas.setMode(mode); // does not clear canvas
 		this.canvas.clearFullWindow(); // always with paper 0 (SCR MODE CLEAR)
+		if (this.crtcDisplayActive) {
+			this.crtcData[12] = this.screenPage << 4; // eslint-disable-line no-bitwise
+			this.crtcData[13] = 0;
+			this.vmUpdateCrtcDisplay();
+		}
 	}
 
 	move(x: number, y: number, gPen?: number, gColMode?: number): void {
@@ -3035,6 +3055,23 @@ export class CpcVm implements ICpcVm {
 				this.vmSetScreenBase((byte << 2) & 0xc0); // eslint-disable-line no-bitwise
 			}
 		}
+		if (crtcReg === 1 || crtcReg === 6 || crtcReg === 9 || crtcReg === 12 || crtcReg === 13) {
+			this.vmUpdateCrtcDisplay();
+		}
+	}
+
+	private vmUpdateCrtcDisplay(): void {
+		const crtcData = this.crtcData,
+			display: CrtcDisplay = {
+				columns: crtcData[1] ?? 40,
+				rows: (crtcData[6] ?? 25) & 0x7f, // eslint-disable-line no-bitwise
+				rasters: ((crtcData[9] ?? 7) & 0x1f) + 1, // eslint-disable-line no-bitwise
+				startAddress: (((crtcData[12] ?? 0x30) & 0x3f) << 8) | (crtcData[13] ?? 0) // eslint-disable-line no-bitwise
+			};
+
+		this.crtcDisplayActive = display.columns !== 40 || display.rows !== 25 || display.rasters !== 8 ||
+			(display.startAddress & 0x0c00) !== 0; // eslint-disable-line no-bitwise
+		this.canvas.setCrtcDisplay?.(this.crtcDisplayActive ? display : undefined, this.fnReadScreenByte);
 	}
 
 	out(port: number, byte: number): void {
@@ -3142,6 +3179,9 @@ export class CpcVm implements ICpcVm {
 	// put directly in memory without memory papping
 	private vmSetMem(addr: number, byte: number): void {
 		this.mem[addr] = byte;
+		if (this.crtcDisplayActive && addr < 0x10000) {
+			this.canvas.invalidateScreen?.();
+		}
 	}
 
 	poke(addr: number, byte: number): void {
@@ -3158,7 +3198,7 @@ export class CpcVm implements ICpcVm {
 		} else if (addr > this.minCharHimem && addr <= this.maxCharHimem) { // character map
 			this.vmSetCharDataByte(addr, byte);
 		}
-		this.mem[addr] = byte;
+		this.vmSetMem(addr, byte);
 	}
 
 	pos(stream: number): number {

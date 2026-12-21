@@ -30296,6 +30296,28 @@
 	  }
 	  return 0;
 	}
+	function getCrtcByteAddress(memoryAddress, raster, byte) {
+	  return (memoryAddress & 12288) << 2 | (raster & 7) << 11 | (memoryAddress & 1023) << 1 | byte;
+	}
+	function copyScreenWithCrtcDisplay(data32, pen2Color32, display, mode, readByte) {
+	  if (mode < 0 || mode > 2) {
+	    throw new RangeError("CRTC overscan requires CPC mode 0, 1 or 2");
+	  }
+	  const width = display.columns * 16;
+	  for (let row = 0; row < display.rows; row += 1) {
+	    for (let raster = 0; raster < display.rasters; raster += 1) {
+	      const destY = (row * display.rasters + raster) * 2;
+	      for (let byteColumn = 0; byteColumn < display.columns * 2; byteColumn += 1) {
+	        const memoryAddress = display.startAddress + row * display.columns + Math.floor(byteColumn / 2) & 16383, value = readByte(getCrtcByteAddress(memoryAddress, raster, byteColumn % 2)), dest = destY * width + byteColumn * 8;
+	        for (let pixel = 0; pixel < 8; pixel += 1) {
+	          const color = pen2Color32[getPixelFromByte(value, pixel, mode)];
+	          data32[dest + pixel] = color;
+	          data32[dest + pixel + width] = color;
+	        }
+	      }
+	    }
+	  }
+	}
 	function copyScreenWithCrtcOffset(dataset8, data32, pen2Color32, screenMemory, width, height, pixelHeight, mode, offset) {
 	  const screenLines = Math.floor(height / pixelHeight), byteColumns = width / 8;
 	  for (let screenLine = 0; screenLine < screenLines; screenLine += 1) {
@@ -30361,9 +30383,11 @@
 	    if (canvas.offsetParent === null) {
 	      UiUtils.console.error("Error: canvas is not visible!");
 	    }
-	    const width = canvas.width, height = canvas.height;
+	    const width = 640, height = 400;
 	    this.width = width;
 	    this.height = height;
+	    canvas.width = width;
+	    canvas.height = height;
 	    this.dataset8 = new Uint8Array(new ArrayBuffer(width * height));
 	    this.animationTimeoutId = void 0;
 	    this.animationFrame = void 0;
@@ -30371,7 +30395,7 @@
 	      this.ctx = this.canvas.getContext("2d");
 	      this.imageData = this.ctx.getImageData(0, 0, width, height);
 	      this.littleEndian = _Canvas.isLittleEndian();
-	      this.pen2Color32 = new Uint32Array(new ArrayBuffer(_Canvas.modeData[3].pens * 4));
+	      this.pen2Color32 = new Uint32Array(new ArrayBuffer(17 * 4));
 	      this.data32 = new Uint32Array(this.imageData.data.buffer);
 	      this.hasCanvasContext = true;
 	      UiUtils.console.log("Canvas: using optimized copy2Canvas32bit, littleEndian:", this.littleEndian);
@@ -30399,6 +30423,7 @@
 	    this.canvas.style.borderColor = _Canvas.palettes[this.options.palette][this.currentInks[this.inkSet][16]];
 	  }
 	  reset() {
+	    this.setCrtcDisplay(void 0);
 	    this.changeMode(1);
 	    this.inkSet = 0;
 	    this.setDefaultInks();
@@ -30514,7 +30539,42 @@
 	      return () => {
 	      };
 	    }
+	    if (this.crtcDisplay) {
+	      return this.copy2CanvasWithCrtcDisplay;
+	    }
 	    return offset ? this.copy2Canvas32bitWithOffset : this.copy2Canvas32bit;
+	  }
+	  copy2CanvasWithCrtcDisplay() {
+	    const display = this.crtcDisplay, readByte = this.readScreenByte, data32 = this.data32, pen2Color32 = this.pen2Color32;
+	    if (!display || !readByte || !data32 || !pen2Color32) {
+	      throw new Error("CRTC display is not initialized");
+	    }
+	    if (!display.columns || !display.rows) {
+	      data32.fill(pen2Color32[16]);
+	    } else {
+	      copyScreenWithCrtcDisplay(data32, pen2Color32, display, this.mode, readByte);
+	    }
+	    this.ctx.putImageData(this.imageData, 0, 0);
+	  }
+	  setCrtcDisplay(display, readByte) {
+	    this.crtcDisplay = display;
+	    this.readScreenByte = readByte;
+	    const width = display?.columns ? display.columns * 16 : this.width, height = display?.rows ? display.rows * display.rasters * 2 : this.height;
+	    if (this.canvas.width !== width || this.canvas.height !== height) {
+	      this.canvas.width = width;
+	      this.canvas.height = height;
+	      if (this.hasCanvasContext) {
+	        this.imageData = this.ctx.createImageData(width, height);
+	        this.data32 = new Uint32Array(this.imageData.data.buffer);
+	      }
+	    }
+	    this.fnCopy2Canvas = this.getCopy2CanvasFunction(this.offset);
+	    this.setNeedUpdate();
+	  }
+	  invalidateScreen() {
+	    if (this.crtcDisplay) {
+	      this.setNeedUpdate();
+	    }
 	  }
 	  setScreenOffset(offset) {
 	    if (offset) {
@@ -30527,7 +30587,7 @@
 	    }
 	  }
 	  updateColorMap() {
-	    const colorValues = this.colorValues, currentInksInSet = this.currentInks[this.inkSet], pen2ColorMap = this.pen2ColorMap, pen2Color32 = this.pen2Color32, maxPens = 16, alpha = 255;
+	    const colorValues = this.colorValues, currentInksInSet = this.currentInks[this.inkSet], pen2ColorMap = this.pen2ColorMap, pen2Color32 = this.pen2Color32, maxPens = 17, alpha = 255;
 	    for (let i = 0; i < maxPens; i += 1) {
 	      pen2ColorMap[i] = colorValues[currentInksInSet[i]];
 	    }
