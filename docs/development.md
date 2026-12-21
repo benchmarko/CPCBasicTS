@@ -128,3 +128,16 @@ changes. `npm run testAll` enables the broader parse-example tests.
 
 When modifying headless behavior, run the focused headless QUnit filter after
 building; see the command in `docs/HEADLESS.md`.
+
+## Overscan display
+
+The graphics canvas supports extended CRTC displays in CPC modes 0, 1 and 2.
+R1 controls the displayed columns, R6 the rows and R9 the raster height.
+R12/R13 retain the full start-address counter, allowing the display to cross
+RAM pages, including &C000 to &0000. BASIC graphics and text retain their normal
+640x400 drawing coordinates; normal display settings keep the existing fast path.
+
+Select **examples → test → testov**, to display the supplied image at 736x544.
+Press a key to restore the normal display.
+The viewer's low-RAM writes are intended for CPCBasicTS, not a real CPC.
+Sync positioning, interlace and mid-frame CRTC effects are not emulated.

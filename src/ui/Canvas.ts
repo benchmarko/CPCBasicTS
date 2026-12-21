@@ -7,9 +7,9 @@
 import { ViewID } from "./UiConstants";
 import { UiUtils } from "./UiUtils";
 import { View } from "./View";
-import { copyScreenWithCrtcOffset, storeCrtcPaddingByte } from "./CrtcScreen";
+import { copyScreenWithCrtcDisplay, copyScreenWithCrtcOffset, storeCrtcPaddingByte } from "./CrtcScreen";
 import type { CanvasOptions, ICanvas } from "./UiInterfaces";
-import type { ICanvasVm, CanvasCharType } from "../Interfaces";
+import type { ICanvasVm, CanvasCharType, CrtcDisplay } from "../Interfaces";
 
 interface ModeData {
 	pens: number // number of pens
@@ -39,6 +39,8 @@ export class Canvas implements ICanvas, ICanvasVm {
 	private maskFirst = 1;
 
 	private offset = 0; // screen offset
+	private crtcDisplay?: CrtcDisplay;
+	private readScreenByte?: (addr: number) => number;
 
 	private readonly canvas: HTMLCanvasElement;
 
@@ -60,7 +62,7 @@ export class Canvas implements ICanvas, ICanvasVm {
 	private readonly pen2ColorMap: number[][] = [];
 
 	private readonly ctx: CanvasRenderingContext2D;
-	private readonly imageData: ImageData;
+	private imageData: ImageData;
 
 	private fnCopy2Canvas: () => void;
 	private littleEndian = true;
@@ -108,11 +110,14 @@ export class Canvas implements ICanvas, ICanvasVm {
 			UiUtils.console.error("Error: canvas is not visible!");
 		}
 
-		const width = canvas.width,
-			height = canvas.height;
+		// BASIC coordinates stay fixed, including when recreating an overscan canvas.
+		const width = 640,
+			height = 400;
 
 		this.width = width;
 		this.height = height;
+		canvas.width = width;
+		canvas.height = height;
 
 		this.dataset8 = new Uint8Array(new ArrayBuffer(width * height)); // array with pen values
 
@@ -125,7 +130,7 @@ export class Canvas implements ICanvas, ICanvasVm {
 			this.imageData = this.ctx.getImageData(0, 0, width, height);
 
 			this.littleEndian = Canvas.isLittleEndian();
-			this.pen2Color32 = new Uint32Array(new ArrayBuffer(Canvas.modeData[3].pens * 4));
+			this.pen2Color32 = new Uint32Array(new ArrayBuffer(17 * 4));
 			this.data32 = new Uint32Array(this.imageData.data.buffer);
 			this.hasCanvasContext = true;
 			UiUtils.console.log("Canvas: using optimized copy2Canvas32bit, littleEndian:", this.littleEndian);
@@ -228,6 +233,7 @@ export class Canvas implements ICanvas, ICanvasVm {
 	}
 
 	reset(): void {
+		this.setCrtcDisplay(undefined);
 		this.changeMode(1);
 		this.inkSet = 0;
 		this.setDefaultInks();
@@ -385,7 +391,51 @@ export class Canvas implements ICanvas, ICanvasVm {
 				// nothing
 			};
 		}
+		if (this.crtcDisplay) {
+			return this.copy2CanvasWithCrtcDisplay;
+		}
 		return offset ? this.copy2Canvas32bitWithOffset : this.copy2Canvas32bit;
+	}
+
+	private copy2CanvasWithCrtcDisplay() {
+		const display = this.crtcDisplay,
+			readByte = this.readScreenByte,
+			data32 = this.data32,
+			pen2Color32 = this.pen2Color32;
+
+		if (!display || !readByte || !data32 || !pen2Color32) {
+			throw new Error("CRTC display is not initialized");
+		}
+		if (!display.columns || !display.rows) {
+			data32.fill(pen2Color32[16]);
+		} else {
+			copyScreenWithCrtcDisplay(data32, pen2Color32, display, this.mode, readByte);
+		}
+		this.ctx.putImageData(this.imageData, 0, 0);
+	}
+
+	setCrtcDisplay(display: CrtcDisplay | undefined, readByte?: (addr: number) => number): void {
+		this.crtcDisplay = display;
+		this.readScreenByte = readByte;
+		const width = display?.columns ? display.columns * 16 : this.width,
+			height = display?.rows ? display.rows * display.rasters * 2 : this.height;
+
+		if (this.canvas.width !== width || this.canvas.height !== height) {
+			this.canvas.width = width;
+			this.canvas.height = height;
+			if (this.hasCanvasContext) {
+				this.imageData = this.ctx.createImageData(width, height);
+				this.data32 = new Uint32Array(this.imageData.data.buffer);
+			}
+		}
+		this.fnCopy2Canvas = this.getCopy2CanvasFunction(this.offset);
+		this.setNeedUpdate();
+	}
+
+	invalidateScreen(): void {
+		if (this.crtcDisplay) {
+			this.setNeedUpdate();
+		}
 	}
 
 	setScreenOffset(offset: number): void {
@@ -406,7 +456,7 @@ export class Canvas implements ICanvas, ICanvasVm {
 			currentInksInSet = this.currentInks[this.inkSet],
 			pen2ColorMap = this.pen2ColorMap,
 			pen2Color32 = this.pen2Color32,
-			maxPens = 16,
+			maxPens = 17,
 			alpha = 255;
 
 		for (let i = 0; i < maxPens; i += 1) {

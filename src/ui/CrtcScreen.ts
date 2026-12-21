@@ -1,3 +1,5 @@
+import type { CrtcDisplay } from "../Interfaces";
+
 const bytesPerRow = 80;
 const bytesPerRasterBank = 0x800;
 const visibleBytesPerRasterBank = bytesPerRow * 25;
@@ -31,6 +33,44 @@ function getPixelFromByte(byte: number, pixel: number, mode: number): number {
 	}
 	/* eslint-enable no-bitwise */
 	return 0;
+}
+
+export function getCrtcByteAddress(memoryAddress: number, raster: number, byte: number): number {
+	/* eslint-disable no-bitwise */
+	return ((memoryAddress & 0x3000) << 2) | ((raster & 7) << 11) | ((memoryAddress & 0x03ff) << 1) | byte;
+	/* eslint-enable no-bitwise */
+}
+
+export function copyScreenWithCrtcDisplay(
+	data32: Uint32Array,
+	pen2Color32: Uint32Array,
+	display: CrtcDisplay,
+	mode: number,
+	readByte: (addr: number) => number
+): void {
+	if (mode < 0 || mode > 2) {
+		throw new RangeError("CRTC overscan requires CPC mode 0, 1 or 2");
+	}
+	const width = display.columns * 16;
+
+	for (let row = 0; row < display.rows; row += 1) {
+		for (let raster = 0; raster < display.rasters; raster += 1) {
+			const destY = (row * display.rasters + raster) * 2;
+
+			for (let byteColumn = 0; byteColumn < display.columns * 2; byteColumn += 1) {
+				const memoryAddress = (display.startAddress + row * display.columns + Math.floor(byteColumn / 2)) & 0x3fff, // eslint-disable-line no-bitwise
+					value = readByte(getCrtcByteAddress(memoryAddress, raster, byteColumn % 2)),
+					dest = destY * width + byteColumn * 8;
+
+				for (let pixel = 0; pixel < 8; pixel += 1) {
+					const color = pen2Color32[getPixelFromByte(value, pixel, mode)];
+
+					data32[dest + pixel] = color;
+					data32[dest + pixel + width] = color;
+				}
+			}
+		}
+	}
 }
 
 export function copyScreenWithCrtcOffset(

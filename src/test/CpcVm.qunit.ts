@@ -3,7 +3,7 @@
 
 import { Utils } from "../Utils";
 import { CpcVm, CpcVmOptions, FileMeta } from "../CpcVm";
-import type { ICanvasVm, IKeyboard, ISound, VmInputParas } from "../Interfaces";
+import type { CrtcDisplay, ICanvasVm, IKeyboard, ISound, VmInputParas } from "../Interfaces";
 //import { Keyboard } from "../ui/Keyboard";
 import { Random } from "../Random";
 //import { Sound } from "../ui/Sound";
@@ -3543,6 +3543,42 @@ QUnit.module("CpcVm: vm functions", function (hooks) {
 
 		cpcVm.vmReset();
 		assert.ok(cpcVm, "defined");
+	});
+
+	QUnit.test("overscan forwards full CRTC settings and reads main RAM independently of banking", function (assert) {
+		let display: CrtcDisplay | undefined,
+			readByte: ((addr: number) => number) | undefined,
+			invalidations = 0;
+		const canvas: ICanvasVm = {
+				...mockCanvas,
+				getByte: (addr) => addr === 0xc000 ? 0x80 : null,
+				setCrtcDisplay: (value, reader) => { display = value; readByte = reader; },
+				invalidateScreen: () => { invalidations += 1; }
+			},
+			vm = new CpcVm({ canvas, keyboard: mockKeyboard, random: mockRandom, sound: mockSound, variables: mockVariables, quiet: true });
+
+		vm.poke(0x4000, 0x11);
+		vm.vmSetCrtcData(1, 46);
+		vm.vmSetCrtcData(6, 34);
+		vm.vmSetCrtcData(12, 0x3c);
+		vm.vmSetCrtcData(13, 0x0c);
+		assert.deepEqual(display, { columns: 46, rows: 34, rasters: 8, startAddress: 0x3c0c });
+		assert.strictEqual(readByte?.(0xc000), 0x80, "normal screen bytes come from current canvas graphics");
+		vm.poke(0, 0x55);
+		assert.strictEqual(readByte?.(0), 0x55, "the second display page is read from main RAM");
+		assert.strictEqual(invalidations, 1, "writes to the second page invalidate the display");
+		vm.vmSetRamSelect(4);
+		vm.poke(0x4000, 0x22);
+		assert.strictEqual(vm.peek(0x4000), 0x22, "CPU reads the selected bank");
+		assert.strictEqual(readByte?.(0x4000), 0x11, "CRTC still reads main RAM");
+		assert.strictEqual(invalidations, 1, "banked writes do not invalidate main RAM display");
+		vm.vmSetCrtcData(1, 0);
+		assert.strictEqual(display?.columns, 0, "zero displayed columns are not replaced by defaults");
+		vm.vmSetCrtcData(1, 40);
+		vm.vmSetCrtcData(6, 25);
+		vm.vmSetCrtcData(12, 0x30);
+		vm.vmSetCrtcData(13, 0);
+		assert.strictEqual(display, undefined, "restoring defaults selects the existing fast path");
 	});
 
 	QUnit.test("POS #8 tracks printer position and line breaks", function (assert) {
