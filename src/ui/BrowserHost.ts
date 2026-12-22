@@ -2,7 +2,7 @@ import type { IStorage, RuntimeHost } from "../Interfaces";
 import { createMemoryStorage } from "../MemoryStorage";
 import { UiUtils } from "./UiUtils";
 
-export function createBrowserHost(overrides: Partial<RuntimeHost> = {}): RuntimeHost {
+export function createBrowserHost(overrides: Partial<RuntimeHost> = {}, quiet = false): RuntimeHost {
 	let fallbackStorage: IStorage | undefined;
 
 	return {
@@ -29,10 +29,12 @@ export function createBrowserHost(overrides: Partial<RuntimeHost> = {}): Runtime
 				return storage;
 			}
 
-			if (accessFailed) {
-				UiUtils.console.warn("BrowserHost: localStorage is inaccessible; using temporary in-memory storage.", accessError);
-			} else {
-				UiUtils.console.warn("BrowserHost: localStorage is unavailable; using temporary in-memory storage.");
+			if (!quiet) {
+				if (accessFailed) {
+					UiUtils.console.warn("BrowserHost: localStorage is inaccessible; using temporary in-memory storage.", accessError);
+				} else {
+					UiUtils.console.warn("BrowserHost: localStorage is unavailable; using temporary in-memory storage.");
+				}
 			}
 			fallbackStorage = createMemoryStorage();
 			return fallbackStorage;
