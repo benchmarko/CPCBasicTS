@@ -28872,7 +28872,7 @@
 	};
 	let UiUtils = _UiUtils;
 
-	function createBrowserHost(overrides = {}) {
+	function createBrowserHost(overrides = {}, quiet = false) {
 	  let fallbackStorage;
 	  return {
 	    get storage() {
@@ -28892,10 +28892,12 @@
 	      if (storage) {
 	        return storage;
 	      }
-	      if (accessFailed) {
-	        UiUtils.console.warn("BrowserHost: localStorage is inaccessible; using temporary in-memory storage.", accessError);
-	      } else {
-	        UiUtils.console.warn("BrowserHost: localStorage is unavailable; using temporary in-memory storage.");
+	      if (!quiet) {
+	        if (accessFailed) {
+	          UiUtils.console.warn("BrowserHost: localStorage is inaccessible; using temporary in-memory storage.", accessError);
+	        } else {
+	          UiUtils.console.warn("BrowserHost: localStorage is unavailable; using temporary in-memory storage.");
+	        }
 	      }
 	      fallbackStorage = createMemoryStorage();
 	      return fallbackStorage;
@@ -28961,7 +28963,7 @@
 	    assert.strictEqual(called, true);
 	  });
 	  QUnit.test("default browser services are resolved lazily", function(assert) {
-	    const host = createBrowserHost();
+	    const host = createBrowserHost(void 0, true);
 	    assert.strictEqual(typeof host.loadScript, "function");
 	    assert.strictEqual(typeof host.atobFn, "function");
 	    assert.strictEqual(typeof host.btoaFn, "function");
@@ -28988,7 +28990,7 @@
 	          throw new DOMException("Storage is blocked", "SecurityError");
 	        }
 	      });
-	      const storage = createBrowserHost().storage;
+	      const storage = createBrowserHost(void 0, true).storage;
 	      storage.setItem("saved.bas", "10 PRINT 1");
 	      assert.strictEqual(storage.getItem("saved.bas"), "10 PRINT 1");
 	      assert.strictEqual(storage.key(0), "saved.bas");

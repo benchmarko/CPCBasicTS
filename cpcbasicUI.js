@@ -35740,7 +35740,7 @@
 	  };
 	}
 
-	function createBrowserHost(overrides = {}) {
+	function createBrowserHost(overrides = {}, quiet = false) {
 	  let fallbackStorage;
 	  return {
 	    get storage() {
@@ -35760,10 +35760,12 @@
 	      if (storage) {
 	        return storage;
 	      }
-	      if (accessFailed) {
-	        UiUtils.console.warn("BrowserHost: localStorage is inaccessible; using temporary in-memory storage.", accessError);
-	      } else {
-	        UiUtils.console.warn("BrowserHost: localStorage is unavailable; using temporary in-memory storage.");
+	      if (!quiet) {
+	        if (accessFailed) {
+	          UiUtils.console.warn("BrowserHost: localStorage is inaccessible; using temporary in-memory storage.", accessError);
+	        } else {
+	          UiUtils.console.warn("BrowserHost: localStorage is unavailable; using temporary in-memory storage.");
+	        }
 	      }
 	      fallbackStorage = createMemoryStorage();
 	      return fallbackStorage;

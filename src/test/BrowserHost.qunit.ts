@@ -48,7 +48,7 @@ QUnit.module("BrowserHost", function () {
 	});
 
 	QUnit.test("default browser services are resolved lazily", function (assert) {
-		const host = createBrowserHost();
+		const host = createBrowserHost(undefined, true);
 		assert.strictEqual(typeof host.loadScript, "function");
 		assert.strictEqual(typeof host.atobFn, "function");
 		assert.strictEqual(typeof host.btoaFn, "function");
@@ -80,7 +80,7 @@ QUnit.module("BrowserHost", function () {
 				get: () => { throw new DOMException("Storage is blocked", "SecurityError"); }
 			});
 
-			const storage = createBrowserHost().storage;
+			const storage = createBrowserHost(undefined, true).storage;
 			storage.setItem("saved.bas", "10 PRINT 1");
 			assert.strictEqual(storage.getItem("saved.bas"), "10 PRINT 1");
 			assert.strictEqual(storage.key(0), "saved.bas");
