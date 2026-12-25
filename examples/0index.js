@@ -26,8 +26,8 @@ cpcBasic.addIndex("./examples", {
 		},
 		{
 			"key": "test/testlzs1.lcn",
-			"title": "Compressed data for LZSS Decompression",
-			"meta": "B"
+			"title": "LZSS Compressed data",
+			"meta": "D"
 		},
 		{
 			"key": "test/testov",
