@@ -21,7 +21,21 @@ function loadExample(name) {
 	return result;
 }
 
-const rsx = loadExample("testlzs.rsx.js").rsx,
+function loadFixture(name) {
+	const result = {};
+	runInNewContext(readFileSync(resolve(testDirectory, "fixtures", name), "utf8"), {
+		cpcBasic: {
+			addRsx: (_key, Constructor) => { result.rsx = new Constructor(); }
+		}
+	});
+	return result;
+}
+
+function readFixture(name) {
+	return readFileSync(resolve(testDirectory, "fixtures", name), "utf8");
+}
+
+const rsx = loadFixture("testlzs.rsx.js").rsx,
 	unpack = rsx.getRsxCommands().unpack;
 
 function payload(bytes, size) {
@@ -53,8 +67,8 @@ function device(data, base = 16384) {
 
 function runProgram(source, data, useRsx) {
 	// The deterministic harness has no host file loader. Inject its LOAD callback
-	// and register the same RSX that the catalog's OPENIN loads in the real runner.
-	const machine = compile(source.replace(/^155 OPENIN .*\n/m, "").trim()).createHeadlessMachine();
+	// and register the test RSX implementation for the RSX fixture.
+	const machine = compile(source.trim()).createHeadlessMachine();
 	const pending = machine.run();
 	assert.equal(pending.vmReason, "fileLoad");
 	const vm = machine.vm;
@@ -64,16 +78,15 @@ function runProgram(source, data, useRsx) {
 	let result;
 	do { result = machine.run({ maxSteps: 1000000 }); } while (result.reason === "budget");
 	assert.equal(result.reason, "stopped", machine.getOutput() + String(result.error ?? ""));
-	assert.match(machine.getOutput(), /checksum: 15151/);
+	assert.match(machine.getOutput(), /checksum:\s+15151/);
 	return Buffer.from(Array.from({ length: 25024 }, (_, index) => vm.peek(16384 + index)));
 }
 
-test.skip("JS RSX and BASIC decompress every image byte identically", () => { //TODO
+test("JS RSX and BASIC decompress every image byte identically", () => {
 	const stored = loadExample("testlzs1.lcn.js").input,
 		data = Buffer.from(stored.slice(stored.indexOf(",") + 1), "base64"),
-		implementations = loadExample("testlzs.js").input.implementations,
-		basic = runProgram(implementations.find(entry => entry.id === "basic").source, data, false),
-		js = runProgram(implementations.find(entry => entry.id === "rsx").source, data, true);
+		basic = runProgram(readFixture("testlzs.basic.bas"), data, false),
+		js = runProgram(readFixture("testlzs.rsx.bas"), data, true);
 	assert.deepEqual(js, basic);
 });
 
