@@ -16,6 +16,20 @@ cpcBasic.addIndex("./examples", {
 			"title": "CPC Basic TS"
 		},
 		{
+			"key": "test/testlzs",
+			"title": "Test LZSS Compression"
+		},
+		{
+			"key": "test/testlzs.rsx",
+			"title": "LZSS UNPACK RSX: JS module",
+			"meta": "D"
+		},
+		{
+			"key": "test/testlzs1.lcn",
+			"title": "Compressed data for LZSS Decompression",
+			"meta": "B"
+		},
+		{
 			"key": "test/testov",
 			"title": "Test Overscan"
 		},

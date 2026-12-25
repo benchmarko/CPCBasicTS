@@ -1,6 +1,6 @@
 {
   "name": "cpcbasicts",
-  "version": "0.7.28",
+  "version": "0.7.29",
   "description": "CPCBasicTS - Run CPC BASIC in a Browser or Node.js",
   "main": "./dist/cpcbasic.js",
   "exports": {
@@ -58,6 +58,7 @@
     "build:rollup": "rollup -c",
     "build": "npm run build:separate && npm run build:rollup && npm run copy && node updateVersion.mjs",
     "testnode": "node dist/cpcbasic.js example=test/testpage",
+    "testlzs": "node --test src/test/LzsRsx.test.mjs",
     "test": "qunit dist/test-bundle.js",
     "testAll": "qunit dist/test-bundle.js testAll=true",
     "deploy": "gh-pages -d dist",
