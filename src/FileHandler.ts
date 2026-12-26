@@ -481,8 +481,9 @@ export class FileHandler {
 		}
 	}
 
-	private processZipFile(uint8Array: Uint8Array, name: string, imported: string[]) {
+	private async processZipFile(uint8Array: Uint8Array, name: string, imported: string[]): Promise<void> {
 		let zip: ZipFile | undefined;
+		let password: string | undefined;
 
 		try {
 			zip = new ZipFile({
@@ -508,7 +509,14 @@ export class FileHandler {
 					let data2: string | undefined;
 
 					try {
-						data2 = zip.readData(name2);
+						const entry = zip.getZipDirectory()[name2];
+						if ((entry.flag & 1) !== 0 && password === undefined) {
+							const promptFn = (globalThis as typeof globalThis & {
+								prompt?: (message?: string) => string | null;
+							}).prompt;
+							password = promptFn ? promptFn(`Password for ${name2}:`) || undefined : undefined;
+						}
+						data2 = await zip.readData(name2, password);
 					} catch (e) {
 						Utils.console.error(e);
 						if (e instanceof Error) { // eslint-disable-line max-depth
@@ -517,14 +525,14 @@ export class FileHandler {
 					}
 
 					if (data2) {
-						this.fnLoad2(data2, name2, "", imported); // type not known but without meta
+						await this.fnLoad2(data2, name2, "", imported); // type not known but without meta
 					}
 				}
 			}
 		}
 	}
 
-	fnLoad2(data: string | Uint8Array, name: string, type: string, imported: string[]): void { // eslint-disable-line complexity
+	async fnLoad2(data: string | Uint8Array, name: string, type: string, imported: string[]): Promise<void> { // eslint-disable-line complexity
 		let header: AmsdosHeader | undefined;
 
 		if (type === "" && !(data instanceof Uint8Array)) { // detetermine type
@@ -573,7 +581,7 @@ export class FileHandler {
 
 		case "Z": // zip file?
 			if (this.processFileImports) {
-				this.processZipFile(data instanceof Uint8Array ? data : Utils.string2Uint8Array(data), name, imported);
+				await this.processZipFile(data instanceof Uint8Array ? data : Utils.string2Uint8Array(data), name, imported);
 			} else {
 				header = DiskImage.createAmsdosHeader({
 					typeString: type,

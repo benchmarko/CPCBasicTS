@@ -27,6 +27,9 @@ import { UiController } from "./UiController";
 import { Z80Disass } from "./Z80Disass";
 import type { ExecutionState } from "../ExecutionState";
 import { createBrowserHost } from "./BrowserHost";
+import { ZipFileWriter } from "../ZipFileWriter";
+import { Utils } from "../Utils";
+import { DiskImage } from "../DiskImage";
 
 interface UserKeyType {
 	code: number
@@ -384,27 +387,37 @@ export class Controller implements IController {
 
 	private static readonly exportEditorText = "<editor>";
 
-	setExportSelectOptions(select: ViewID): void {
+	setExportSelectOptions(): void {
 		const dirList = this.fnGetStorageDirectoryEntries(),
-			items: SelectOptionElement[] = [],
-			editorText = Controller.exportEditorText;
+			editorText = Controller.exportEditorText,
+			exportOptions: { name: string, selected: boolean, tokenized: boolean }[] = [];
 
 		dirList.sort(); // we sort keys without editorText
 		dirList.unshift(editorText);
 		for (let i = 0; i < dirList.length; i += 1) {
 			const key = dirList[i],
-				title = key,
-				item: SelectOptionElement = {
-					value: key,
-					text: title,
-					title: title,
-					selected: title === editorText
-				};
+				title = key;
+			let tokenized = key === editorText;
+			if (key !== editorText) {
+				const stored = this.tryLoadingFromLocalStorage(key);
+				if (stored) {
+					const metaAndData = this.engine.files.splitMeta(stored),
+						meta = metaAndData.meta,
+						looksLikeBasicName = /\.(?:bas|basic)$/i.test(key),
+						looksLikeBasicData = /^\s*\d+\s+\S+/m.test(metaAndData.data);
 
-			items.push(item);
+					tokenized = meta.typeString === "T" || meta.typeString === "P"
+						|| ((meta.typeString === "A" || meta.typeString === "") && (looksLikeBasicName || looksLikeBasicData));
+				}
+			}
+			exportOptions.push({
+				name: key,
+				selected: title === editorText,
+				tokenized
+			});
 		}
 		// sort already done
-		this.view.setSelectOptions(select, items);
+		this.view.setExportFileOptions(ViewID.exportFileOptions, exportOptions);
 	}
 
 	private updateStorageDatabase(action: string, key: string) {
@@ -1001,105 +1014,125 @@ export class Controller implements IController {
 		return name;
 	}
 
-	// eslint-disable-next-line complexity
+	private static normalizeCpcLineEndings(input: string): string {
+		const normalized = input.replace(/\r\n|\r|\n/g, "\r\n");
+		return normalized && !normalized.endsWith("\r\n") ? normalized + "\r\n" : normalized;
+	}
+
 	fnDownload(): void {
-		const options = this.view.getSelectOptions(ViewID.exportFileSelect),
-			exportTokenized = this.view.getInputChecked(ViewID.exportTokenizedInput),
+		void this.fnDownloadAsync().catch((error: unknown) => {
+			this.outputError(error instanceof Error ? error : Error(String(error)), true);
+		});
+	}
+	private async fnDownloadAsync(): Promise<void> {
+		const exportOptions = this.view.getExportFileOptions(ViewID.exportFileOptions),
 			exportDSK = this.view.getInputChecked(ViewID.exportDSKInput),
 			format = this.view.getSelectValue(ViewID.exportDSKFormatSelect),
 			stripEmpty = this.view.getInputChecked(ViewID.exportDSKStripEmptyInput),
 			exportBase64 = this.view.getInputChecked(ViewID.exportBase64Input),
+			exportZip = this.view.getInputChecked(ViewID.exportZipInput),
 			editorText = Controller.exportEditorText,
-			meta: FileMeta = {
-				typeString: "A", // ASCII
-				start: 0x170,
-				length: 0,
-				entry: 0
-			};
+			fileHandler = this.getFileHandler();
+		let dskName = this.view.getInputValue(ViewID.exportDSKNameInput).trim() || "cpcbasic.dsk",
+			zipName = this.view.getInputValue(ViewID.exportZipNameInput).trim() || "cpcbasic.zip";
 
-		let name = "",
-			data = "";
-		const fileHandler = this.getFileHandler();
-
-		const fnExportBase64 = () => {
-			meta.encoding = "base64";
-			const metaString = this.engine.files.joinMeta(meta);
-
-			data = metaString + "," + this.host.btoaFn(data);
-			name += ".b64.txt";
-		};
+		if (!/\.dsk$/i.test(dskName)) {
+			dskName += ".dsk";
+		}
+		if (!/\.zip$/i.test(zipName)) {
+			zipName += ".zip";
+		}
 
 		if (exportDSK) {
 			fileHandler.startDiskImage(format);
 		}
 
-		for (let i = 0; i < options.length; i += 1) {
-			const item = options[i];
+		const zipWriter = exportZip ? new ZipFileWriter("deflate") : undefined;
+		for (const option of exportOptions) {
+			if (!option.selected) {
+				continue;
+			}
+			let name = option.name,
+				data = "",
+				meta: FileMeta = {
+					typeString: "A",
+					start: 0x170,
+					length: 0,
+					entry: 0
+				};
 
-			if (item.selected) {
-				if (item.value === editorText) {
-					data = this.getInputText();
-					name = this.fnGetFilename(data);
+			if (option.name === editorText) {
+				data = this.getInputText();
+				name = this.fnGetFilename(data);
+			} else {
+				const metaAndData = this.engine.files.splitMeta(this.tryLoadingFromLocalStorage(option.name) || "");
+				meta = metaAndData.meta;
+				data = metaAndData.data;
+			}
 
-					const eolStr = data.indexOf("\r\n") > 0 ? "\r\n" : "\n"; // heuristic: if CRLF found, use it as split
-
-					if (eolStr === "\n") {
-						data = data.replace(/\n/g, "\r\n"); // replace LF by CRLF (not really needed if tokenized is used)
-					}
-
-					meta.typeString = "A"; // ASCII
+			if (meta.typeString === "") {
+				meta.typeString = "A";
+			}
+			if (!option.tokenized && (meta.typeString === "T" || meta.typeString === "P")) {
+				if (meta.typeString === "P") {
+					data = DiskImage.unOrProtectData(data);
+				}
+				data = this.decodeTokenizedBasic(data);
+				meta.typeString = "A";
+				meta.start = 0x170;
+				meta.length = data.length;
+				meta.entry = 0;
+			}
+			if (meta.typeString === "A") {
+				data = Controller.normalizeCpcLineEndings(data);
+			}
+			if (option.tokenized && meta.typeString === "A") {
+				const tokens = this.runtime.encodeTokenizedBasic(data);
+				if (tokens) {
+					data = tokens;
+					meta.typeString = "T";
 					meta.start = 0x170;
 					meta.length = data.length;
 					meta.entry = 0;
 				} else {
-					name = item.value;
-					data = this.tryLoadingFromLocalStorage(name) || "";
-					const metaAndData = this.engine.files.splitMeta(data);
-
-					Object.assign(meta, metaAndData.meta); // copy meta info
-					data = metaAndData.data;
+					UiUtils.console.warn("Controller: Cannot tokenize, keeping ASCII: " + option.name);
 				}
+			}
 
-				if (exportTokenized && meta.typeString === "A") { // do we need to tokenize it?
-					const tokens = this.runtime.encodeTokenizedBasic(data);
-
-					if (tokens) { // successful?
-						data = tokens;
-						meta.typeString = "T";
-						meta.start = 0x170;
-						meta.length = data.length;
-						meta.entry = 0;
-					} else {
-						UiUtils.console.warn("Controller: Cannot tokenize, keeping ASCII: " + item.value);
-					}
-				}
-
-				if (exportDSK) {
-					data = fileHandler.addFileToDiskImage(name, data, meta);
-					name = name.substring(0, name.indexOf(".") + 1) + "dsk";
-					meta.length = data.length;
-					meta.typeString = "X"; // (extended) disk image
+			if (exportDSK) {
+				fileHandler.addFileToDiskImage(name, data, meta);
+			} else {
+				const prepared = fileHandler.prepareAmsdosFile(name, data, meta);
+				if (zipWriter) {
+					zipWriter.addFile(name, Utils.string2Uint8Array(prepared));
+				} else if (exportBase64) {
+					this.view.fnDownloadBlob(this.host.btoaFn(prepared), name + ".b64.txt");
 				} else {
-					data = fileHandler.prepareAmsdosFile(name, data, meta);
-					if (exportBase64) {
-						fnExportBase64();
-					}
-					if (data) {
-						this.view.fnDownloadBlob(data, name);
-					}
+					this.view.fnDownloadBlob(prepared, name);
 				}
 			}
 		}
 
 		if (exportDSK) {
-			data = fileHandler.getDiskImageData(stripEmpty);
+			let dskData = fileHandler.getDiskImageData(stripEmpty);
+			if (zipWriter) {
+				zipWriter.addFile(dskName, Utils.string2Uint8Array(dskData));
+			} else if (exportBase64) {
+				dskData = this.host.btoaFn(dskData);
+				dskName += ".b64.txt";
+			}
+			if (!zipWriter) {
+				this.view.fnDownloadBlob(dskData, dskName);
+			}
+		}
 
+		if (zipWriter) {
+			let zipData = Utils.uint8Array2string(await zipWriter.generate());
 			if (exportBase64) {
-				fnExportBase64();
+				zipData = this.host.btoaFn(zipData);
+				zipName += ".b64.txt";
 			}
-			if (data) {
-				this.view.fnDownloadBlob(data, name);
-			}
+			this.view.fnDownloadBlob(zipData, zipName);
 		}
 	}
 

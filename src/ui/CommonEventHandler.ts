@@ -209,7 +209,7 @@ export class CommonEventHandler implements EventListenerObject {
 
 	private onExportButtonClick(eventDef: EventDefType) {
 		if (this.toggleAreaHidden(eventDef)) {
-			this.controller.setExportSelectOptions(ViewID.exportFileSelect);
+			this.controller.setExportSelectOptions();
 		}
 	}
 

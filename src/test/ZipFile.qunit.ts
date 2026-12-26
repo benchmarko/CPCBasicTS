@@ -3,6 +3,7 @@
 
 import { Utils } from "../Utils";
 import { ZipFile } from "../ZipFile";
+import { ZipFileWriter } from "../ZipFileWriter";
 import { TestHelper, TestsType, AllTestsType, ResultType } from "./TestHelper";
 
 import { TestNodeUtils } from "./TestNodeUtils";
@@ -23,7 +24,7 @@ QUnit.module("ZipFile: Tests", function (hooks) {
 	};
 
 
-	function fnExtractZipFiles(zip: ZipFile) {
+	async function fnExtractZipFiles(zip: ZipFile) {
 		const result: string[] = [];
 
 		if (zip) {
@@ -31,8 +32,11 @@ QUnit.module("ZipFile: Tests", function (hooks) {
 				entries = Object.keys(zipDirectory);
 
 			for (let i = 0; i < entries.length; i += 1) {
-				const name = entries[i],
-					data = zip.readData(name);
+				const name = entries[i];
+				if (zipDirectory[name].isDirectory) {
+					continue;
+				}
+				const data = await zip.readData(name);
 
 				if (data) {
 					result.push(name + "=" + data);
@@ -42,7 +46,7 @@ QUnit.module("ZipFile: Tests", function (hooks) {
 		return result.join(",");
 	}
 
-	function runTestsFor(category: string, tests: TestsType, assert?: Assert, results?: ResultType) {
+	async function runTestsFor(category: string, tests: TestsType, assert?: Assert, results?: ResultType) {
 		for (const [key, expected] of Object.entries(tests)) {
 			const parts = Utils.split2(key, ","),
 				meta = parts[0],
@@ -55,7 +59,7 @@ QUnit.module("ZipFile: Tests", function (hooks) {
 			let result: string;
 
 			try {
-				result = fnExtractZipFiles(zip);
+				result = await fnExtractZipFiles(zip);
 			} catch (e) {
 				Utils.console.error(e);
 				result = String(e);
@@ -72,6 +76,28 @@ QUnit.module("ZipFile: Tests", function (hooks) {
 	}
 
 	TestHelper.generateAllTests(allTests, runTestsFor, hooks);
+
+	QUnit.test("writer", async function (assert) {
+		for (const mode of ["store", "deflate"] as const) {
+			const data = new TextEncoder().encode("CPCBasic");
+			const archiveData = await new ZipFileWriter(mode).addFile("test.txt", data).generate();
+			const zip = new ZipFile({
+				data: archiveData,
+				zipName: "writer.zip"
+			});
+			assert.strictEqual(await zip.readData("test.txt"), "CPCBasic", mode);
+		}
+	});
+
+	QUnit.test("traditional encryption", async function (assert) {
+		const encoded = "UEsDBAoACQAAAKcIml1YJrP/FAAAAAgAAAAIABwAdGVzdC50eHRVVAkAA7oEL2u6BC9rdXgLAAEE6AMAAAToAwAAF4tGS/MHv3AgrAz8VTaZyaL+8vdQSwcIWCaz/xQAAAAIAAAAUEsBAh4DCgAJAAAApwiaXVgms/8UAAAACAAAAAgAGAAAAAAAAQAAALSBAAAAAHRlc3QudHh0VVQFAAO6BC9rdXgLAAEE6AMAAAToAwAAUEsFBgAAAAABAAEATgAAAGYAAAAAAA==";
+		const atobFn = TestNodeUtils.isNodeRuntime() ? TestNodeUtils.atob : TestUiUtils.atob;
+		const zip = new ZipFile({
+			data: Utils.string2Uint8Array(atobFn(encoded)),
+			zipName: "encrypted.zip"
+		});
+		assert.strictEqual(await zip.readData("test.txt", "password"), "CPCBasic");
+	});
 });
 
 // end

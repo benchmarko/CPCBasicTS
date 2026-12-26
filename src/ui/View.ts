@@ -23,6 +23,12 @@ export interface AreaInputElement {
 	imgUrl: string
 }
 
+export interface ExportFileOption {
+	name: string,
+	selected: boolean,
+	tokenized: boolean
+}
+
 export type PointerEventNamesType = Record<"down"|"move"|"up"|"cancel"|"out"|"type", string>;
 
 export class View {
@@ -236,6 +242,48 @@ export class View {
 			element.removeChild(element.lastChild as Element);
 		}
 		return this;
+	}
+
+	setExportFileOptions(id: ViewID, options: ExportFileOption[]): this {
+		const table = View.getElementByIdAs<HTMLTableElement>(id),
+			body = table.tBodies[0];
+		body.replaceChildren();
+		for (const option of options) {
+			const row = View.getDocument().createElement("tr");
+			row.dataset.file = option.name;
+			const nameCell = View.getDocument().createElement("td");
+			const selected = View.getDocument().createElement("input");
+			selected.type = "checkbox";
+			selected.className = "exportSelected";
+			selected.checked = option.selected;
+			const name = View.getDocument().createElement("span");
+			name.textContent = option.name;
+			nameCell.append(selected, name);
+
+			const tokenizedCell = View.getDocument().createElement("td");
+			const tokenized = View.getDocument().createElement("input");
+			tokenized.type = "checkbox";
+			tokenized.className = "exportTokenized";
+			tokenized.checked = option.tokenized;
+			tokenizedCell.append(tokenized);
+			row.append(nameCell, tokenizedCell);
+			body.append(row);
+		}
+		return this;
+	}
+
+	getExportFileOptions(id: ViewID): ExportFileOption[] {
+		const element = View.getElementByIdAs<HTMLElement>(id),
+			rows = element.querySelectorAll<HTMLTableRowElement>("tbody tr");
+		return Array.from(rows).map((row) => {
+			const selected = row.querySelector<HTMLInputElement>("input.exportSelected"),
+				tokenized = row.querySelector<HTMLInputElement>("input.exportTokenized");
+			return {
+				name: row.dataset.file || "",
+				selected: selected?.checked || false,
+				tokenized: tokenized?.checked || false
+			};
+		});
 	}
 
 	setSelectOptions(id: ViewID, options: SelectOptionElement[]): this {
@@ -518,19 +566,16 @@ export class View {
 			});
 
 		const url = URL.createObjectURL(blob),
-			a = View.getDocument().createElement("a"),
-			clickHandler = function () {
-				setTimeout(function () {
-					URL.revokeObjectURL(url);
-					a.removeEventListener("click", clickHandler);
-				}, 150);
-			};
+			a = View.getDocument().createElement("a");
 
 		a.href = url;
 		a.download = filename || "download";
-
-		this.addEventListener("click", clickHandler, a);
-
+		a.style.display = "none";
+		View.getDocument().body.appendChild(a);
 		a.click();
+		setTimeout(function () {
+			a.remove();
+			URL.revokeObjectURL(url);
+		}, 150);
 	}
 }

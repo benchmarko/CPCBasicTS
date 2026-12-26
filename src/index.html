@@ -295,17 +295,25 @@
 						<span id="exportArea" class="popover right-align displayNone">
 							<fieldset>
 								<legend title="File Export">File Export</legend>
-								<label for="exportFileSelect" title="Select files to export">Files</label>
-								<select id="exportFileSelect" title="Select Files" multiple></select>
+								<span title="Select files to export">Files</span>
+								<table id="exportFileOptions">
+									<thead>
+										<tr>
+											<th title="Select files to export">File</th>
+											<th title="Export BASIC as tokenized BASIC">Tokenized</th>
+										</tr>
+									</thead>
+									<tbody></tbody>
+								</table>
 								<br>
 								<hr>
-								<input id="exportTokenizedInput" type="checkbox" title="tokenized" checked>
-								<label for="exportTokenizedInput" title="Export ASCII as tokenized BASIC">Tokenized</label>
-								<br>
 								<input id="exportDSKInput" type="checkbox" title="DSK">
 								<label for="exportDSKInput" title="DSK image">DSK</label>
+								<label for="exportDSKNameInput">Name</label>
+								<br>
+								<input id="exportDSKNameInput" type="text" value="cpcbasic.dsk" title="DSK file name">
 								<fieldset>
-									<legend title="Format Options">Format Options</legend>
+									<legend title="Format Options for DSK">Format Options</legend>
 									<label for="exportDSKFormatSelect" title="Format">Format</label>
 									<select id="exportDSKFormatSelect" title="Select Format">
 										<option value="data" title="Data" default>Data</option>
@@ -316,6 +324,12 @@
 									<input id="exportDSKStripEmptyInput" type="checkbox" title="Strip empty tracks">
 									<label for="exportDSKStripEmptyInput" title="Strip empty tracks">Strip Empty</label>
 								</fieldset>
+								<br>
+								<input id="exportZipInput" type="checkbox" title="ZIP">
+								<label for="exportZipInput" title="ZIP-compress export">ZIP</label>
+								<label for="exportZipNameInput">Name</label>
+								<br>
+								<input id="exportZipNameInput" type="text" value="cpcbasic.zip" title="ZIP file name">
 								<br>
 								<input id="exportBase64Input" type="checkbox" title="Base64">
 								<label for="exportBase64Input" title="Base64">Base64</label>

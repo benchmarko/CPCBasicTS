@@ -9,7 +9,7 @@ import { View } from "./View";
 
 export interface FileSelectOptions {
 	fnEndOfImport: (imported: string[]) => void;
-	fnLoad2: (data: string | Uint8Array, name: string, type: string, imported: string[]) => void;
+	fnLoad2: (data: string | Uint8Array, name: string, type: string, imported: string[]) => void | Promise<void>;
 }
 
 export class FileSelect {
@@ -63,7 +63,7 @@ export class FileSelect {
 		}
 	}
 
-	private fnOnLoad(event: ProgressEvent<FileReader>) {
+	private async fnOnLoad(event: ProgressEvent<FileReader>) {
 		if (!this.file) {
 			UiUtils.console.error("fnOnLoad: Programming error: No file");
 			return;
@@ -76,7 +76,7 @@ export class FileSelect {
 
 		if ((file.type === "application/x-zip-compressed" || file.type === "application/zip") && data instanceof ArrayBuffer) { // on Mac OS it is "application/zip"
 			type = "Z";
-			this.options.fnLoad2(new Uint8Array(data), name, type, this.imported);
+			await this.options.fnLoad2(new Uint8Array(data), name, type, this.imported);
 		} else if (typeof data === "string") {
 			if (file.type === "text/plain") { // "text/plain"
 				type = "A";
@@ -99,7 +99,7 @@ export class FileSelect {
 					}
 				}
 			}
-			this.options.fnLoad2(data, name, type, this.imported);
+			await this.options.fnLoad2(data, name, type, this.imported);
 		} else {
 			UiUtils.console.warn("Error loading file", name, "with type", type, " unexpected data:", data);
 		}

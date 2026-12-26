@@ -38,7 +38,7 @@ export interface IController extends IRuntimeController {
 
     fnDownload: () => void
     setExampleSelectOptions: () => void
-    setExportSelectOptions: (id: ViewID) => void
+    setExportSelectOptions: () => void
     setGalleryAreaInputs: () => void
     setSoundActive: () => void
     setPalette: (palette: string) => void
