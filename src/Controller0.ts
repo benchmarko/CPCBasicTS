@@ -298,7 +298,7 @@ export class Controller0 implements IRuntimeController {
 				applySnapshot: (value) => this.runtime.applySnapshot(value),
 				importArchive: (value, type) => {
 					const imported: string[] = [];
-					this.getFileHandler().fnLoad2(value, inFile.name, type, imported);
+					void this.getFileHandler().fnLoad2(value, inFile.name, type, imported);
 					return imported;
 				},
 				basicSource: inFile.command !== "openin"

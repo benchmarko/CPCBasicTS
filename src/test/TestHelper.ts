@@ -11,7 +11,7 @@ export type ResultType = Record<string, string[]>;
 
 export type ExpectedTestEntry = Record<string, unknown> | unknown[];
 
-export type runTestsForType = (category: string, tests: TestsType, assert?: Assert, results?: ResultType) => void;
+export type runTestsForType = (category: string, tests: TestsType, assert?: Assert, results?: ResultType) => void | Promise<void>;
 
 declare global {
     interface Window {
@@ -118,8 +118,8 @@ export class TestHelper {
 				results[category] = [];
 			}
 
-			QUnit.test(category, function (assert) { // category must be a local variable
-				runTestsFor(category, allTests[category], assert, results);
+			QUnit.test(category, async function (assert) { // category must be a local variable
+				await runTestsFor(category, allTests[category], assert, results);
 			});
 		}
 	}

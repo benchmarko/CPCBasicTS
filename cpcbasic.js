@@ -1812,376 +1812,260 @@
 	_Snapshot.gaInk2Ink = [13, 27, 19, 25, 1, 7, 10, 16, 28, 29, 24, 26, 6, 8, 15, 17, 30, 31, 18, 20, 0, 2, 9, 11, 4, 22, 21, 23, 3, 5, 12, 14];
 	let Snapshot = _Snapshot;
 
-	class ZipFile {
+	let crcTable;
+	function createCrcTable() {
+	  const table = new Uint32Array(256);
+	  for (let value = 0; value < table.length; value += 1) {
+	    let crc = value;
+	    for (let bit = 0; bit < 8; bit += 1) {
+	      crc = crc & 1 ? crc >>> 1 ^ 3988292384 : crc >>> 1;
+	    }
+	    table[value] = crc >>> 0;
+	  }
+	  return table;
+	}
+	function updateCrc32(crc, byte) {
+	  crcTable ?? (crcTable = createCrcTable());
+	  return (crc >>> 8 ^ crcTable[(crc ^ byte) & 255]) >>> 0;
+	}
+	function calculateCrc32(data) {
+	  let crc = 4294967295;
+	  for (const byte of data) {
+	    crc = updateCrc32(crc, byte);
+	  }
+	  return (crc ^ 4294967295) >>> 0;
+	}
+
+	class ZipCrypto {
+	  static isEncrypted(header) {
+	    return (header.flag & 1) !== 0;
+	  }
+	  static updateKeys(keys, value) {
+	    keys[0] = updateCrc32(keys[0], value);
+	    keys[1] = keys[1] + (keys[0] & 255) >>> 0;
+	    keys[1] = Math.imul(keys[1], 134775813) + 1 >>> 0;
+	    keys[2] = updateCrc32(keys[2], keys[1] >>> 24 & 255);
+	  }
+	  static initKeys(password) {
+	    const keys = [305419896, 591751049, 878082192];
+	    for (let i = 0; i < password.length; i += 1) {
+	      ZipCrypto.updateKeys(keys, password.charCodeAt(i));
+	    }
+	    return keys;
+	  }
+	  static decryptByte(keys, value) {
+	    const temp = (keys[2] | 2) >>> 0;
+	    const decrypted = value ^ Math.imul(temp, temp ^ 1) >>> 8 & 255;
+	    ZipCrypto.updateKeys(keys, decrypted);
+	    return decrypted;
+	  }
+	  static decrypt(data, header, password) {
+	    if (data.length < 12) {
+	      throw new Error("ZipCrypto: Encrypted entry is too short");
+	    }
+	    const keys = ZipCrypto.initKeys(password);
+	    const decryptedHeader = new Uint8Array(12);
+	    for (let i = 0; i < 12; i += 1) {
+	      decryptedHeader[i] = ZipCrypto.decryptByte(keys, data[i]);
+	    }
+	    const checkByte = (header.flag & 8) !== 0 ? header.modificationTime >> 8 & 255 : header.crc >>> 24 & 255;
+	    if (decryptedHeader[11] !== checkByte) {
+	      throw new Error("ZipCrypto: The password did not match.");
+	    }
+	    const out = new Uint8Array(data.length - 12);
+	    for (let i = 12; i < data.length; i += 1) {
+	      out[i - 12] = ZipCrypto.decryptByte(keys, data[i]);
+	    }
+	    return out;
+	  }
+	}
+
+	const zipConstants = {
+	  eocdSignature: 101010256,
+	  cdfhSignature: 33639248,
+	  lfhSignature: 67324752,
+	  eocdLen: 22,
+	  cdfhLen: 46,
+	  lfhLen: 30
+	};
+	const _ZipFile = class _ZipFile {
 	  constructor(options) {
-	    this.entryTable = {};
-	    this.options = {};
-	    this.setOptions(options, true);
+	    this.options = options;
+	    this.data = options.data;
+	    this.view = new DataView(this.data.buffer, this.data.byteOffset, this.data.byteLength);
+	    this.entryTable = this.readZipDirectory();
 	  }
 	  getOptions() {
 	    return this.options;
 	  }
-	  setOptions(options, force) {
-	    const currentData = this.options.data;
-	    Object.assign(this.options, options);
-	    if (force || this.options.data !== currentData) {
-	      this.data = this.options.data;
-	      this.entryTable = this.readZipDirectory();
+	  setOptions(options, _force = false) {
+	    if (options.data) {
+	      throw new Error("ZipFile: setOptions(data) is not supported; create a new ZipFile");
 	    }
+	    Object.assign(this.options, options);
 	  }
 	  getZipDirectory() {
 	    return this.entryTable;
 	  }
-	  composeError(error, message, value, pos) {
-	    message = this.options.zipName + ": " + message;
-	    return Utils.composeError("ZipFile", error, message, value, pos);
+	  getUint16(offset) {
+	    return this.view.getUint16(offset, true);
 	  }
-	  subArr(begin, length) {
-	    const data = this.data, end = begin + length;
-	    return data.slice(begin, end);
+	  getUint32(offset) {
+	    return this.view.getUint32(offset, true);
 	  }
-	  readUTF(offset, len) {
-	    const callSize = 25e3;
-	    let out = "";
-	    while (len) {
-	      const chunkLen = Math.min(len, callSize), nums = this.subArr(offset, chunkLen);
-	      out += String.fromCharCode.apply(null, nums);
-	      offset += chunkLen;
-	      len -= chunkLen;
-	    }
-	    return out;
-	  }
-	  readUInt(i) {
-	    const data = this.data;
-	    return data[i + 3] << 24 | data[i + 2] << 16 | data[i + 1] << 8 | data[i];
-	  }
-	  readUShort(i) {
-	    const data = this.data;
-	    return data[i + 1] << 8 | data[i];
-	  }
-	  readEocd(eocdPos) {
-	    const eocd = {
-	      signature: this.readUInt(eocdPos),
-	      entries: this.readUShort(eocdPos + 10),
-	      // total number of central directory records
-	      cdfhOffset: this.readUInt(eocdPos + 16),
-	      // offset of start of central directory, relative to start of archive
-	      cdSize: this.readUInt(eocdPos + 20)
-	      // size of central directory (just for information)
-	    };
-	    return eocd;
-	  }
-	  readCdfh(pos) {
-	    const cdfh = {
-	      signature: this.readUInt(pos),
-	      version: this.readUShort(pos + 6),
-	      // version needed to extract (minimum)
-	      flag: this.readUShort(pos + 8),
-	      // General purpose bit flag
-	      compressionMethod: this.readUShort(pos + 10),
-	      // compression method
-	      modificationTime: this.readUShort(pos + 12),
-	      // File last modification time (DOS time)
-	      crc: this.readUInt(pos + 16),
-	      // CRC-32 of uncompressed data
-	      compressedSize: this.readUInt(pos + 20),
-	      // compressed size
-	      size: this.readUInt(pos + 24),
-	      // Uncompressed size
-	      fileNameLength: this.readUShort(pos + 28),
-	      // file name length
-	      extraFieldLength: this.readUShort(pos + 30),
-	      // extra field length
-	      fileCommentLength: this.readUShort(pos + 32),
-	      // file comment length
-	      localOffset: this.readUInt(pos + 42),
-	      // relative offset of local file header
-	      // set later...
-	      name: "",
-	      isDirectory: false,
-	      extra: [],
-	      comment: "",
-	      timestamp: 0,
-	      dataStart: 0
-	    };
-	    return cdfh;
-	  }
+	  // eslint-disable-next-line complexity
 	  readZipDirectory() {
-	    const eocdLen = 22, maxEocdCommentLen = 65535, eocdSignature = 101010256, cdfhSignature = 33639248, cdfhLen = 46, lfhSignature = 67324752, lfhLen = 30, data = this.data, entryTable = {};
-	    let i = data.length - eocdLen + 1, eocd;
-	    const n = Math.max(0, i - maxEocdCommentLen);
-	    while (i >= n) {
-	      i -= 1;
-	      if (this.readUInt(i) === eocdSignature) {
-	        eocd = this.readEocd(i);
-	        if (this.readUInt(eocd.cdfhOffset) === cdfhSignature) {
-	          break;
-	        }
+	    const earliestEocd = Math.max(0, this.data.length - zipConstants.eocdLen - 65535);
+	    let eocdOffset = -1;
+	    let entries = 0;
+	    let cdfhOffset = 0;
+	    for (let offset2 = this.data.length - zipConstants.eocdLen; offset2 >= earliestEocd; offset2 -= 1) {
+	      if (offset2 < 0 || this.getUint32(offset2) !== zipConstants.eocdSignature) {
+	        continue;
 	      }
+	      const candidateEntries = this.getUint16(offset2 + 10);
+	      const candidateOffset = this.getUint32(offset2 + 16);
+	      const candidateSize = this.getUint32(offset2 + 12);
+	      const candidateCommentLength = this.getUint16(offset2 + 20);
+	      if (offset2 + zipConstants.eocdLen + candidateCommentLength !== this.data.length) {
+	        continue;
+	      }
+	      if (candidateOffset + candidateSize > this.data.length) {
+	        continue;
+	      }
+	      if (candidateEntries > 0 && this.getUint32(candidateOffset) !== zipConstants.cdfhSignature) {
+	        continue;
+	      }
+	      eocdOffset = offset2;
+	      entries = candidateEntries;
+	      cdfhOffset = candidateOffset;
+	      break;
 	    }
-	    if (!eocd) {
-	      throw this.composeError(Error(), "Zip: File ended abruptly: EOCD not found", "", i >= 0 ? i : 0);
+	    if (eocdOffset < 0) {
+	      throw new Error(`${this.options.zipName}: Zip: End of central directory not found`);
 	    }
-	    const entries = eocd.entries;
-	    let offset = eocd.cdfhOffset;
-	    for (i = 0; i < entries; i += 1) {
-	      const cdfh = this.readCdfh(offset);
-	      if (cdfh.signature !== cdfhSignature) {
-	        throw this.composeError(Error(), "Zip: Bad CDFH signature", "", offset);
+	    const entryTable = {};
+	    let offset = cdfhOffset;
+	    for (let index = 0; index < entries; index += 1) {
+	      if (offset + zipConstants.cdfhLen > this.data.length) {
+	        throw new Error("Zip: Central directory header truncated");
 	      }
-	      if (!cdfh.fileNameLength) {
-	        throw this.composeError(Error(), "Zip Entry name missing", "", offset);
+	      if (this.getUint32(offset) !== zipConstants.cdfhSignature) {
+	        throw new Error("Zip: Bad central directory signature");
 	      }
-	      offset += cdfhLen;
-	      cdfh.name = this.readUTF(offset, cdfh.fileNameLength);
-	      offset += cdfh.fileNameLength;
-	      cdfh.isDirectory = cdfh.name.charAt(cdfh.name.length - 1) === "/";
-	      cdfh.extra = this.subArr(offset, cdfh.extraFieldLength);
-	      offset += cdfh.extraFieldLength;
-	      cdfh.comment = this.readUTF(offset, cdfh.fileCommentLength);
-	      offset += cdfh.fileCommentLength;
-	      if ((cdfh.flag & 1) === 1) {
-	        throw this.composeError(Error(), "Zip encrypted entries not supported", "", i);
+	      const version = this.getUint16(offset + 6), flag = this.getUint16(offset + 8), compressionMethod = this.getUint16(offset + 10), modificationTime = this.getUint16(offset + 12), modificationDate = this.getUint16(offset + 14), crc = this.getUint32(offset + 16), compressedSize = this.getUint32(offset + 20), size = this.getUint32(offset + 24), fileNameLength = this.getUint16(offset + 28), extraFieldLength = this.getUint16(offset + 30), fileCommentLength = this.getUint16(offset + 32), localOffset = this.getUint32(offset + 42), nameStart = offset + zipConstants.cdfhLen, extraStart = nameStart + fileNameLength, commentStart = extraStart + extraFieldLength, entryEnd = commentStart + fileCommentLength;
+	      if (!fileNameLength) {
+	        throw new Error("Zip: Entry name missing");
 	      }
-	      const dostime = cdfh.modificationTime;
-	      cdfh.timestamp = new Date((dostime >> 25 & 127) + 1980, (dostime >> 21 & 15) - 1, dostime >> 16 & 31, dostime >> 11 & 31, dostime >> 5 & 63, (dostime & 31) << 1).getTime();
-	      if (this.readUInt(cdfh.localOffset) !== lfhSignature) {
-	        Utils.console.error("Zip: readZipDirectory: LFH signature not found at offset", cdfh.localOffset);
+	      if ((flag & 64) !== 0) {
+	        throw new Error("Zip: Strong encryption is not supported");
 	      }
-	      const lfhExtrafieldLength = this.readUShort(cdfh.localOffset + 28);
-	      cdfh.dataStart = cdfh.localOffset + lfhLen + cdfh.name.length + lfhExtrafieldLength;
-	      entryTable[cdfh.name] = cdfh;
+	      if ((flag & 8192) !== 0) {
+	        throw new Error("Zip: Central directory encryption is not supported");
+	      }
+	      if (entryEnd > this.data.length) {
+	        throw new Error("Zip: Central directory entry truncated");
+	      }
+	      const name = _ZipFile.textDecoder.decode(this.data.subarray(nameStart, extraStart));
+	      const localNameLength = localOffset + zipConstants.lfhLen > this.data.length ? -1 : this.getUint16(localOffset + 26);
+	      const localExtraLength = localOffset + zipConstants.lfhLen > this.data.length ? -1 : this.getUint16(localOffset + 28);
+	      if (localOffset + zipConstants.lfhLen > this.data.length || this.getUint32(localOffset) !== zipConstants.lfhSignature || localNameLength < 0 || localExtraLength < 0) {
+	        throw new Error(`Zip: Local file header not found at offset ${String(localOffset)}`);
+	      }
+	      const dataStart = localOffset + zipConstants.lfhLen + localNameLength + localExtraLength;
+	      entryTable[name] = {
+	        signature: zipConstants.cdfhSignature,
+	        version,
+	        flag,
+	        compressionMethod,
+	        modificationTime,
+	        modificationDate,
+	        crc,
+	        compressedSize,
+	        size,
+	        fileNameLength,
+	        extraFieldLength,
+	        fileCommentLength,
+	        localOffset,
+	        name,
+	        isDirectory: name.endsWith("/"),
+	        extra: this.data.subarray(extraStart, commentStart),
+	        comment: _ZipFile.textDecoder.decode(this.data.subarray(commentStart, entryEnd)),
+	        timestamp: 0,
+	        dataStart
+	      };
+	      offset = entryEnd;
 	    }
 	    return entryTable;
 	  }
-	  static fnInflateConstruct(codes, lens2, n) {
-	    let i;
-	    for (i = 0; i <= 15; i += 1) {
-	      codes.count[i] = 0;
+	  async readBinaryData(name, password) {
+	    const entry = this.entryTable[name];
+	    if (!entry || entry.isDirectory) {
+	      throw new Error(`Zip: File does not exist: ${name}`);
 	    }
-	    for (i = 0; i < n; i += 1) {
-	      codes.count[lens2[i]] += 1;
+	    if (entry.dataStart + entry.compressedSize > this.data.length) {
+	      throw new Error(`Zip: Entry data truncated: ${name}`);
 	    }
-	    if (codes.count[0] === n) {
-	      return 0;
+	    let data = this.data.subarray(entry.dataStart, entry.dataStart + entry.compressedSize);
+	    if (ZipCrypto.isEncrypted(entry)) {
+	      if (!password) {
+	        throw new Error("Zip: Password required");
+	      }
+	      data = ZipCrypto.decrypt(data, entry, password);
 	    }
-	    let left = 1;
-	    for (i = 1; i <= 15; i += 1) {
-	      if ((left = (left << 1) - codes.count[i]) < 0) {
-	        return left;
-	      }
-	    }
-	    const offs = [0, 0];
-	    for (i = 1; i < 15; i += 1) {
-	      offs[i + 1] = offs[i] + codes.count[i];
-	    }
-	    for (i = 0; i < n; i += 1) {
-	      if (lens2[i] !== 0) {
-	        codes.symbol[offs[lens2[i]]] = i;
-	        offs[lens2[i]] += 1;
-	      }
-	    }
-	    return left;
-	  }
-	  static fnConstructFixedHuffman(lens, lenCode, distCode) {
-	    let symbol;
-	    for (symbol = 0; symbol < 144; symbol += 1) {
-	      lens[symbol] = 8;
-	    }
-	    for (; symbol < 256; symbol += 1) {
-	      lens[symbol] = 9;
-	    }
-	    for (; symbol < 280; symbol += 1) {
-	      lens[symbol] = 7;
-	    }
-	    for (; symbol < 288; symbol += 1) {
-	      lens[symbol] = 8;
-	    }
-	    ZipFile.fnInflateConstruct(lenCode, lens, 288);
-	    for (symbol = 0; symbol < 30; symbol += 1) {
-	      lens[symbol] = 5;
-	    }
-	    ZipFile.fnInflateConstruct(distCode, lens, 30);
-	  }
-	  inflate(offset, compressedSize, finalSize) {
-	    const startLens = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258], lExt = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0], dists = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577], dExt = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13], dynamicTableOrder = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15], that = this, data = this.data, bufEnd = offset + compressedSize, outBuf = new Uint8Array(finalSize);
-	    let inCnt = offset, outCnt = 0, bitCnt = 0, bitBuf = 0, distCode, lenCode, lens;
-	    const fnBits = function(need) {
-	      let out = bitBuf;
-	      while (bitCnt < need) {
-	        if (inCnt === bufEnd) {
-	          throw that.composeError(Error(), "Zip: inflate: Data overflow", that.options.zipName, -1);
-	        }
-	        out |= data[inCnt] << bitCnt;
-	        inCnt += 1;
-	        bitCnt += 8;
-	      }
-	      bitBuf = out >> need;
-	      bitCnt -= need;
-	      return out & (1 << need) - 1;
-	    }, fnDecode = function(codes) {
-	      let code = 0, first = 0, i = 0;
-	      for (let j = 1; j <= 15; j += 1) {
-	        code |= fnBits(1);
-	        const count = codes.count[j];
-	        if (code < first + count) {
-	          return codes.symbol[i + (code - first)];
-	        }
-	        i += count;
-	        first += count;
-	        first <<= 1;
-	        code <<= 1;
-	      }
-	      return null;
-	    }, fnInflateStored = function() {
-	      bitBuf = 0;
-	      bitCnt = 0;
-	      if (inCnt + 4 > bufEnd) {
-	        throw that.composeError(Error(), "Zip: inflate: Data overflow", "", inCnt);
-	      }
-	      let len = that.readUShort(inCnt);
-	      inCnt += 2;
-	      if (data[inCnt] !== (~len & 255) || data[inCnt + 1] !== (~len >> 8 & 255)) {
-	        throw that.composeError(Error(), "Zip: inflate: Bad length", "", inCnt);
-	      }
-	      inCnt += 2;
-	      if (inCnt + len > bufEnd) {
-	        throw that.composeError(Error(), "Zip: inflate: Data overflow", "", inCnt);
-	      }
-	      while (len) {
-	        outBuf[outCnt] = data[inCnt];
-	        outCnt += 1;
-	        inCnt += 1;
-	        len -= 1;
-	      }
-	    }, fnConstructDynamicHuffman = function() {
-	      const nLen = fnBits(5) + 257, nDist = fnBits(5) + 1, nCode = fnBits(4) + 4;
-	      if (nLen > 286 || nDist > 30) {
-	        throw that.composeError(Error(), "Zip: inflate: length/distance code overflow", "", 0);
-	      }
-	      let i;
-	      for (i = 0; i < nCode; i += 1) {
-	        lens[dynamicTableOrder[i]] = fnBits(3);
-	      }
-	      for (; i < 19; i += 1) {
-	        lens[dynamicTableOrder[i]] = 0;
-	      }
-	      if (ZipFile.fnInflateConstruct(lenCode, lens, 19) !== 0) {
-	        throw that.composeError(Error(), "Zip: inflate: length codes incomplete", "", 0);
-	      }
-	      for (i = 0; i < nLen + nDist; ) {
-	        let symbol = fnDecode(lenCode);
-	        if (symbol < 16) {
-	          lens[i] = symbol;
-	          i += 1;
-	        } else {
-	          let len = 0;
-	          if (symbol === 16) {
-	            if (i === 0) {
-	              throw that.composeError(Error(), "Zip: inflate: repeat lengths with no first length", "", 0);
-	            }
-	            len = lens[i - 1];
-	            symbol = 3 + fnBits(2);
-	          } else if (symbol === 17) {
-	            symbol = 3 + fnBits(3);
-	          } else {
-	            symbol = 11 + fnBits(7);
-	          }
-	          if (i + symbol > nLen + nDist) {
-	            throw that.composeError(Error(), "Zip: inflate: more lengths than specified", "", 0);
-	          }
-	          while (symbol) {
-	            lens[i] = len;
-	            symbol -= 1;
-	            i += 1;
-	          }
-	        }
-	      }
-	      const err1 = ZipFile.fnInflateConstruct(lenCode, lens, nLen), err2 = ZipFile.fnInflateConstruct(distCode, lens.slice(nLen), nDist);
-	      if (err1 < 0 || err1 > 0 && nLen - lenCode.count[0] !== 1 || (err2 < 0 || err2 > 0 && nDist - distCode.count[0] !== 1)) {
-	        throw that.composeError(Error(), "Zip: inflate: bad literal or length codes", "", 0);
-	      }
-	    }, fnInflateHuffmann = function() {
-	      let symbol;
-	      do {
-	        symbol = fnDecode(lenCode);
-	        if (symbol < 256) {
-	          outBuf[outCnt] = symbol;
-	          outCnt += 1;
-	        }
-	        if (symbol > 256) {
-	          symbol -= 257;
-	          if (symbol > 28) {
-	            throw that.composeError(Error(), "Zip: inflate: Invalid length/distance", "", 0);
-	          }
-	          let len = startLens[symbol] + fnBits(lExt[symbol]);
-	          symbol = fnDecode(distCode);
-	          const dist = dists[symbol] + fnBits(dExt[symbol]);
-	          if (dist > outCnt) {
-	            throw that.composeError(Error(), "Zip: inflate: distance out of range", "", 0);
-	          }
-	          while (len) {
-	            outBuf[outCnt] = outBuf[outCnt - dist];
-	            len -= 1;
-	            outCnt += 1;
-	          }
-	        }
-	      } while (symbol !== 256);
-	    };
-	    let last;
-	    do {
-	      last = fnBits(1);
-	      const type = fnBits(2);
-	      switch (type) {
-	        case 0:
-	          fnInflateStored();
-	          break;
-	        case 1:
-	        case 2:
-	          lenCode = {
-	            count: [],
-	            symbol: []
-	          };
-	          distCode = {
-	            count: [],
-	            symbol: []
-	          };
-	          lens = [];
-	          if (type === 1) {
-	            ZipFile.fnConstructFixedHuffman(lens, lenCode, distCode);
-	          } else {
-	            fnConstructDynamicHuffman();
-	          }
-	          fnInflateHuffmann();
-	          break;
-	        default:
-	          throw this.composeError(Error(), "Zip: inflate: unsupported compression type" + type, "", 0);
-	      }
-	    } while (!last);
-	    return outBuf;
-	  }
-	  readData(name) {
-	    const cdfh = this.entryTable[name];
-	    if (!cdfh) {
-	      throw this.composeError(Error(), "Zip: readData: file does not exist:" + name, "", 0);
-	    }
-	    let dataUTF8;
-	    if (cdfh.compressionMethod === 0) {
-	      dataUTF8 = this.readUTF(cdfh.dataStart, cdfh.size);
-	    } else if (cdfh.compressionMethod === 8) {
-	      const fileData = this.inflate(cdfh.dataStart, cdfh.compressedSize, cdfh.size), savedData = this.data;
-	      this.data = fileData;
-	      dataUTF8 = this.readUTF(0, fileData.length);
-	      this.data = savedData;
+	    if (entry.compressionMethod === 8) {
+	      data = await _ZipFile.inflateRaw(data);
+	    } else if (entry.compressionMethod !== 0) {
+	      throw new Error(`Zip: Compression method not supported: ${String(entry.compressionMethod)}`);
 	    } else {
-	      throw this.composeError(Error(), "Zip: readData: compression method not supported:" + cdfh.compressionMethod, "", 0);
+	      data = data.slice();
 	    }
-	    if (dataUTF8.length !== cdfh.size) {
-	      Utils.console.error("Zip: readData: different length 2!");
+	    if (data.length !== entry.size) {
+	      throw new Error(`Zip: Uncompressed size mismatch for ${name}`);
 	    }
-	    return dataUTF8;
+	    if (calculateCrc32(data) !== entry.crc) {
+	      throw new Error(`Zip: CRC-32 mismatch for ${name}`);
+	    }
+	    return data;
 	  }
-	}
+	  static async inflateRaw(data) {
+	    if (typeof DecompressionStream === "undefined") {
+	      throw new Error("Zip: Raw DEFLATE decompression is not available in this runtime");
+	    }
+	    try {
+	      const input = new Uint8Array(data.length);
+	      input.set(data);
+	      const stream = new Blob([input.buffer]).stream().pipeThrough(
+	        new DecompressionStream("deflate-raw")
+	      );
+	      return new Uint8Array(await new Response(stream).arrayBuffer());
+	    } catch (error) {
+	      const wrapped = new Error("Zip: Raw DEFLATE decompression failed");
+	      wrapped.cause = error;
+	      throw wrapped;
+	    }
+	  }
+	  async readData(name, password) {
+	    const data = await this.readBinaryData(name, password);
+	    let out = "";
+	    const callSize = 25e3;
+	    for (let offset = 0; offset < data.length; ) {
+	      const chunk = data.subarray(offset, offset + callSize);
+	      out += String.fromCharCode(...chunk);
+	      offset += chunk.length;
+	    }
+	    return out;
+	  }
+	  static isProbablyZipFile(data) {
+	    if (data.length < 4) {
+	      return false;
+	    }
+	    const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+	    return view.getUint32(0, true) === zipConstants.lfhSignature;
+	  }
+	};
+	_ZipFile.textDecoder = new TextDecoder("utf-8", { fatal: false });
+	let ZipFile = _ZipFile;
 
 	const _FileHandler = class _FileHandler {
 	  constructor(options) {
@@ -2346,6 +2230,7 @@
 	    }
 	    return Utils.continuesStringAfterLf(input.charAt(lfPos + 1));
 	  }
+	  // eslint-disable-next-line complexity
 	  static mapAsciiControlsToUnicode(input) {
 	    let output = "", inString = false, inComment = false, inData = false;
 	    for (let i = 0; i < input.length; i += 1) {
@@ -2516,7 +2401,7 @@
 	        const fileName = diskFiles[i];
 	        try {
 	          data = dsk.readFile(dir[fileName]);
-	          this.fnLoad2(data, fileName, "", imported);
+	          void this.fnLoad2(data, fileName, "", imported);
 	        } catch (e) {
 	          Utils.console.error(e);
 	          if (e instanceof Error) {
@@ -2531,8 +2416,9 @@
 	      }
 	    }
 	  }
-	  processZipFile(uint8Array, name, imported) {
+	  async processZipFile(uint8Array, name, imported) {
 	    let zip;
+	    let password;
 	    try {
 	      zip = new ZipFile({
 	        data: uint8Array,
@@ -2554,7 +2440,12 @@
 	        } else {
 	          let data2;
 	          try {
-	            data2 = zip.readData(name2);
+	            const entry = zip.getZipDirectory()[name2];
+	            if ((entry.flag & 1) !== 0 && password === void 0) {
+	              const promptFn = globalThis.prompt;
+	              password = promptFn ? promptFn(`Password for ${name2}:`) || void 0 : void 0;
+	            }
+	            data2 = await zip.readData(name2, password);
 	          } catch (e) {
 	            Utils.console.error(e);
 	            if (e instanceof Error) {
@@ -2562,13 +2453,13 @@
 	            }
 	          }
 	          if (data2) {
-	            this.fnLoad2(data2, name2, "", imported);
+	            await this.fnLoad2(data2, name2, "", imported);
 	          }
 	        }
 	      }
 	    }
 	  }
-	  fnLoad2(data, name, type, imported) {
+	  async fnLoad2(data, name, type, imported) {
 	    let header;
 	    if (type === "" && !(data instanceof Uint8Array)) {
 	      header = DiskImage.parseAmsdosHeader(data);
@@ -2612,7 +2503,7 @@
 	        break;
 	      case "Z":
 	        if (this.processFileImports) {
-	          this.processZipFile(data instanceof Uint8Array ? data : Utils.string2Uint8Array(data), name, imported);
+	          await this.processZipFile(data instanceof Uint8Array ? data : Utils.string2Uint8Array(data), name, imported);
 	        } else {
 	          header = DiskImage.createAmsdosHeader({
 	            typeString: type,
@@ -13570,7 +13461,7 @@
 	        applySnapshot: (value) => this.runtime.applySnapshot(value),
 	        importArchive: (value, type) => {
 	          const imported = [];
-	          this.getFileHandler().fnLoad2(value, inFile.name, type, imported);
+	          void this.getFileHandler().fnLoad2(value, inFile.name, type, imported);
 	          return imported;
 	        },
 	        basicSource: inFile.command !== "openin"

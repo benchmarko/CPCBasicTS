@@ -81,7 +81,7 @@ function readFilesFromDiskImage(disk: DiskImage) {
 	return result.join(" --- ");
 }
 
-function extractFirstFileFromZip(key: string) {
+async function extractFirstFileFromZip(key: string) {
 	const parts = Utils.split2(key, ","),
 		atobFn = TestNodeUtils.isNodeRuntime() ? TestNodeUtils.atob : TestUiUtils.atob,
 		compressed = atobFn(parts[1]), // decode base64
@@ -90,16 +90,16 @@ function extractFirstFileFromZip(key: string) {
 			zipName: "name"
 		}),
 		firstFileInZip = Object.keys(zip.getZipDirectory())[0],
-		uncompressed = zip.readData(firstFileInZip);
+		uncompressed = await zip.readData(firstFileInZip);
 
 	return uncompressed;
 }
 
 
 QUnit.module("DiskImage: Read files tests", function (hooks) {
-	function runTestsFor(category: string, tests: TestsType, assert?: Assert, results?: ResultType) {
+	async function runTestsFor(category: string, tests: TestsType, assert?: Assert, results?: ResultType) {
 		for (const [key, expected] of Object.entries(tests)) {
-			const uncompressed = extractFirstFileFromZip(key),
+			const uncompressed = await extractFirstFileFromZip(key),
 				disk = new DiskImage({
 					data: uncompressed,
 					diskName: "name",
@@ -218,7 +218,7 @@ function assertDiskImageRoundTrip(assert: Assert, category: string, diskImage: D
 }
 
 QUnit.module("DiskImage: Write files tests", function (hooks) {
-	function runTestsFor(category: string, tests: TestsType, assert?: Assert, results?: ResultType) {
+	async function runTestsFor(category: string, tests: TestsType, assert?: Assert, results?: ResultType) {
 		for (const [key, input] of Object.entries(tests)) {
 			if (category === "data" || category === "system") {
 				const fileInfos = input.split(" --- "),
@@ -265,7 +265,7 @@ QUnit.module("DiskImage: Write files tests", function (hooks) {
 				}
 
 				const result = diskImage.stripEmptyTracks(),
-					uncompressed = extractFirstFileFromZip(key),
+					uncompressed = await extractFirstFileFromZip(key),
 					expected = uncompressed;
 
 				if (results) {

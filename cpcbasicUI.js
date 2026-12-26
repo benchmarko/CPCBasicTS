@@ -164,9 +164,11 @@
 	  ViewID2["exportBase64Input"] = "exportBase64Input";
 	  ViewID2["exportDSKInput"] = "exportDSKInput";
 	  ViewID2["exportDSKFormatSelect"] = "exportDSKFormatSelect";
+	  ViewID2["exportDSKNameInput"] = "exportDSKNameInput";
 	  ViewID2["exportDSKStripEmptyInput"] = "exportDSKStripEmptyInput";
-	  ViewID2["exportFileSelect"] = "exportFileSelect";
-	  ViewID2["exportTokenizedInput"] = "exportTokenizedInput";
+	  ViewID2["exportFileOptions"] = "exportFileOptions";
+	  ViewID2["exportZipNameInput"] = "exportZipNameInput";
+	  ViewID2["exportZipInput"] = "exportZipInput";
 	  ViewID2["fileInput"] = "fileInput";
 	  ViewID2["fullscreenButton"] = "fullscreenButton";
 	  ViewID2["galleryArea"] = "galleryArea";
@@ -30038,6 +30040,42 @@
 	    }
 	    return this;
 	  }
+	  setExportFileOptions(id, options) {
+	    const table = _View.getElementByIdAs(id), body = table.tBodies[0];
+	    body.replaceChildren();
+	    for (const option of options) {
+	      const row = _View.getDocument().createElement("tr");
+	      row.dataset.file = option.name;
+	      const nameCell = _View.getDocument().createElement("td");
+	      const selected = _View.getDocument().createElement("input");
+	      selected.type = "checkbox";
+	      selected.className = "exportSelected";
+	      selected.checked = option.selected;
+	      const name = _View.getDocument().createElement("span");
+	      name.textContent = option.name;
+	      nameCell.append(selected, name);
+	      const tokenizedCell = _View.getDocument().createElement("td");
+	      const tokenized = _View.getDocument().createElement("input");
+	      tokenized.type = "checkbox";
+	      tokenized.className = "exportTokenized";
+	      tokenized.checked = option.tokenized;
+	      tokenizedCell.append(tokenized);
+	      row.append(nameCell, tokenizedCell);
+	      body.append(row);
+	    }
+	    return this;
+	  }
+	  getExportFileOptions(id) {
+	    const element = _View.getElementByIdAs(id), rows = element.querySelectorAll("tbody tr");
+	    return Array.from(rows).map((row) => {
+	      const selected = row.querySelector("input.exportSelected"), tokenized = row.querySelector("input.exportTokenized");
+	      return {
+	        name: row.dataset.file || "",
+	        selected: selected?.checked || false,
+	        tokenized: tokenized?.checked || false
+	      };
+	    });
+	  }
 	  setSelectOptions(id, options) {
 	    const element = _View.getElementByIdAs(id), optionList = [], existingElements = element.length;
 	    for (let i = existingElements; i < options.length; i += 1) {
@@ -30249,16 +30287,16 @@
 	    const data8 = UiUtils.string2Uint8Array(data), type = "octet/stream", blob = new Blob([data8.buffer], {
 	      type
 	    });
-	    const url = URL.createObjectURL(blob), a = _View.getDocument().createElement("a"), clickHandler = function() {
-	      setTimeout(function() {
-	        URL.revokeObjectURL(url);
-	        a.removeEventListener("click", clickHandler);
-	      }, 150);
-	    };
+	    const url = URL.createObjectURL(blob), a = _View.getDocument().createElement("a");
 	    a.href = url;
 	    a.download = filename || "download";
-	    this.addEventListener("click", clickHandler, a);
+	    a.style.display = "none";
+	    _View.getDocument().body.appendChild(a);
 	    a.click();
+	    setTimeout(function() {
+	      a.remove();
+	      URL.revokeObjectURL(url);
+	    }, 150);
 	  }
 	};
 	_View.pointerEventNames = {
@@ -31885,7 +31923,9 @@
 	  constructor(options) {
 	    this.fileIndex = 0;
 	    this.imported = [];
-	    this.fnOnLoadHandler = this.fnOnLoad.bind(this);
+	    this.fnOnLoadHandler = (event) => {
+	      void this.fnOnLoad(event);
+	    };
 	    this.fnOnErrorHandler = this.fnOnError.bind(this);
 	    this.fnOnFileSelectHandler = this.fnOnFileSelect.bind(this);
 	    this.options = {};
@@ -31915,7 +31955,7 @@
 	      this.options.fnEndOfImport(this.imported);
 	    }
 	  }
-	  fnOnLoad(event) {
+	  async fnOnLoad(event) {
 	    if (!this.file) {
 	      UiUtils.console.error("fnOnLoad: Programming error: No file");
 	      return;
@@ -31924,7 +31964,7 @@
 	    let data = reader && reader.result || null, type = "";
 	    if ((file.type === "application/x-zip-compressed" || file.type === "application/zip") && data instanceof ArrayBuffer) {
 	      type = "Z";
-	      this.options.fnLoad2(new Uint8Array(data), name, type, this.imported);
+	      await this.options.fnLoad2(new Uint8Array(data), name, type, this.imported);
 	    } else if (typeof data === "string") {
 	      if (file.type === "text/plain") {
 	        type = "A";
@@ -31943,7 +31983,7 @@
 	          }
 	        }
 	      }
-	      this.options.fnLoad2(data, name, type, this.imported);
+	      await this.options.fnLoad2(data, name, type, this.imported);
 	    } else {
 	      UiUtils.console.warn("Error loading file", name, "with type", type, " unexpected data:", data);
 	    }
@@ -34535,7 +34575,7 @@
 	  }
 	  onExportButtonClick(eventDef) {
 	    if (this.toggleAreaHidden(eventDef)) {
-	      this.controller.setExportSelectOptions(ViewID.exportFileSelect);
+	      this.controller.setExportSelectOptions();
 	    }
 	  }
 	  onGalleryButtonClick(eventDef) {
@@ -35777,6 +35817,1140 @@
 	  };
 	}
 
+	let crcTable;
+	function createCrcTable() {
+	  const table = new Uint32Array(256);
+	  for (let value = 0; value < table.length; value += 1) {
+	    let crc = value;
+	    for (let bit = 0; bit < 8; bit += 1) {
+	      crc = crc & 1 ? crc >>> 1 ^ 3988292384 : crc >>> 1;
+	    }
+	    table[value] = crc >>> 0;
+	  }
+	  return table;
+	}
+	function updateCrc32(crc, byte) {
+	  crcTable ?? (crcTable = createCrcTable());
+	  return (crc >>> 8 ^ crcTable[(crc ^ byte) & 255]) >>> 0;
+	}
+	function calculateCrc32(data) {
+	  let crc = 4294967295;
+	  for (const byte of data) {
+	    crc = updateCrc32(crc, byte);
+	  }
+	  return (crc ^ 4294967295) >>> 0;
+	}
+
+	const maximumUint16 = 65535;
+	const maximumUint32 = 4294967295;
+	const utf8Flag = 2048;
+	class ZipFileWriter {
+	  constructor(compressionMethod = "store") {
+	    this.compressionMethod = compressionMethod;
+	    this.entries = [];
+	    this.names = /* @__PURE__ */ new Set();
+	  }
+	  addFile(name, data) {
+	    if (!name) {
+	      throw new Error("Zip: File name cannot be empty");
+	    }
+	    if (this.names.has(name)) {
+	      throw new Error(`Zip: Duplicate file name: ${name}`);
+	    }
+	    const encodedName = new TextEncoder().encode(name);
+	    if (encodedName.length > maximumUint16) {
+	      throw new Error(`Zip: File name is too long: ${name}`);
+	    }
+	    if (data.length > maximumUint32) {
+	      throw new Error(`Zip: File is too large: ${name}`);
+	    }
+	    this.names.add(name);
+	    this.entries.push({ name: encodedName, data: data.slice() });
+	    return this;
+	  }
+	  async generate() {
+	    if (this.entries.length > maximumUint16) {
+	      throw new Error("Zip: Too many entries for a classic ZIP archive");
+	    }
+	    const localParts = [];
+	    const directoryParts = [];
+	    const now = /* @__PURE__ */ new Date();
+	    const year = Math.min(Math.max(now.getFullYear(), 1980), 2107);
+	    const dosTime = now.getHours() << 11 | now.getMinutes() << 5 | now.getSeconds() >> 1;
+	    const dosDate = year - 1980 << 9 | now.getMonth() + 1 << 5 | now.getDate();
+	    let localOffset = 0;
+	    for (const entry of this.entries) {
+	      const compressedData = this.compressionMethod === "deflate" ? await ZipFileWriter.deflate(entry.data) : entry.data;
+	      const crc = calculateCrc32(entry.data);
+	      const localHeader = new Uint8Array(30);
+	      const localView = new DataView(localHeader.buffer);
+	      localView.setUint32(0, 67324752, true);
+	      localView.setUint16(4, 20, true);
+	      localView.setUint16(6, utf8Flag, true);
+	      localView.setUint16(8, this.compressionMethod === "deflate" ? 8 : 0, true);
+	      localView.setUint16(10, dosTime, true);
+	      localView.setUint16(12, dosDate, true);
+	      localView.setUint32(14, crc, true);
+	      localView.setUint32(18, compressedData.length, true);
+	      localView.setUint32(22, entry.data.length, true);
+	      localView.setUint16(26, entry.name.length, true);
+	      const directoryHeader = new Uint8Array(46);
+	      const directoryView = new DataView(directoryHeader.buffer);
+	      directoryView.setUint32(0, 33639248, true);
+	      directoryView.setUint16(4, 20, true);
+	      directoryView.setUint16(6, 20, true);
+	      directoryView.setUint16(8, utf8Flag, true);
+	      directoryView.setUint16(10, this.compressionMethod === "deflate" ? 8 : 0, true);
+	      directoryView.setUint16(12, dosTime, true);
+	      directoryView.setUint16(14, dosDate, true);
+	      directoryView.setUint32(16, crc, true);
+	      directoryView.setUint32(20, compressedData.length, true);
+	      directoryView.setUint32(24, entry.data.length, true);
+	      directoryView.setUint16(28, entry.name.length, true);
+	      directoryView.setUint32(42, localOffset, true);
+	      localParts.push(localHeader, entry.name, compressedData);
+	      directoryParts.push(directoryHeader, entry.name);
+	      localOffset += localHeader.length + entry.name.length + compressedData.length;
+	    }
+	    const directoryOffset = localOffset;
+	    const directorySize = directoryParts.reduce((size, part) => size + part.length, 0);
+	    const end = new Uint8Array(22);
+	    const endView = new DataView(end.buffer);
+	    endView.setUint32(0, 101010256, true);
+	    endView.setUint16(8, this.entries.length, true);
+	    endView.setUint16(10, this.entries.length, true);
+	    endView.setUint32(12, directorySize, true);
+	    endView.setUint32(16, directoryOffset, true);
+	    return ZipFileWriter.concat(localParts, directoryParts, [end]);
+	  }
+	  static async deflate(data) {
+	    if (typeof CompressionStream === "undefined") {
+	      throw new Error("Zip: Raw DEFLATE compression is not available in this runtime");
+	    }
+	    try {
+	      const input = new Uint8Array(data.length);
+	      input.set(data);
+	      const stream = new Blob([input.buffer]).stream().pipeThrough(
+	        new CompressionStream("deflate-raw")
+	      );
+	      return new Uint8Array(await new Response(stream).arrayBuffer());
+	    } catch (error) {
+	      const wrapped = new Error("Zip: Raw DEFLATE compression failed");
+	      wrapped.cause = error;
+	      throw wrapped;
+	    }
+	  }
+	  static concat(...groups) {
+	    const parts = groups.flat();
+	    const length = parts.reduce((size, part) => size + part.length, 0);
+	    const out = new Uint8Array(length);
+	    let offset = 0;
+	    for (const part of parts) {
+	      out.set(part, offset);
+	      offset += part.length;
+	    }
+	    return out;
+	  }
+	}
+
+	const _Utils = class _Utils {
+	  static setDebug(debug) {
+	    _Utils.debug = debug;
+	  }
+	  static hexEscape(str) {
+	    return str.replace(/[\x00-\x1f]/g, function(char) {
+	      return "\\x" + ("00" + char.charCodeAt(0).toString(16)).slice(-2);
+	    });
+	  }
+	  static escapeControlCharacters(input) {
+	    return _Utils.unicodeToControls(input).replace(/([\x00-\x1f])/g, "$1");
+	  }
+	  static controlsToUnicode(input) {
+	    return input.replace(/[\x00-\x1f\x80-\x9f]/g, function(char) {
+	      return String.fromCharCode(char.charCodeAt(0) + 256);
+	    });
+	  }
+	  static unicodeToControls(input) {
+	    return input.replace(/[\u0100-\u011f\u0180-\u019f]/g, function(char) {
+	      return String.fromCharCode(char.charCodeAt(0) - 256);
+	    });
+	  }
+	  // heuristic for an LF inside a string: if the next char is not a digit (line number), the (multiline) string continues
+	  static continuesStringAfterLf(nextChar) {
+	    return nextChar !== "" && (nextChar < "0" || nextChar > "9");
+	  }
+	  static dateFormat(d) {
+	    return d.getFullYear() + "/" + ("0" + (d.getMonth() + 1)).slice(-2) + "/" + ("0" + d.getDate()).slice(-2) + " " + ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2) + ":" + ("0" + d.getSeconds()).slice(-2) + "." + ("0" + d.getMilliseconds()).slice(-3);
+	  }
+	  static stringCapitalize(str) {
+	    return str.charAt(0).toUpperCase() + str.substring(1);
+	  }
+	  static numberWithCommas(x) {
+	    const parts = String(x).split(".");
+	    parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+	    return parts.join(".");
+	  }
+	  static toRadians(deg) {
+	    return deg * Math.PI / 180;
+	  }
+	  static toDegrees(rad) {
+	    return rad * 180 / Math.PI;
+	  }
+	  static toPrecision9(num) {
+	    const numStr = num.toPrecision(9), [decimal, exponent] = numStr.split("e"), result = String(Number(decimal)) + (exponent !== void 0 ? "E" + exponent.replace(/(\D)(\d)$/, "$10$2") : "");
+	    return result;
+	  }
+	  static stringTrimEnd(str) {
+	    return str.replace(/[\s\uFEFF\xA0]+$/, "");
+	  }
+	  static isCustomError(e) {
+	    return e.pos !== void 0;
+	  }
+	  static createDiagnostic(error, noSelection = false, errCode) {
+	    const custom = error;
+	    return {
+	      name: error.name,
+	      message: error.message,
+	      shortMessage: _Utils.isCustomError(error) ? custom.shortMessage || error.message : error.message,
+	      value: custom.value,
+	      pos: custom.pos,
+	      len: custom.len,
+	      line: custom.line,
+	      errCode: custom.errCode ?? errCode,
+	      selectSource: custom.pos !== void 0 && !noSelection
+	    };
+	  }
+	  static split2(str, char) {
+	    const index = str.indexOf(char);
+	    return index >= 0 ? [str.slice(0, index), str.slice(index + 1)] : [str];
+	  }
+	  static string2Uint8Array(data) {
+	    const buf = new ArrayBuffer(data.length), view = new Uint8Array(buf);
+	    for (let i = 0; i < data.length; i += 1) {
+	      view[i] = data.charCodeAt(i);
+	    }
+	    return view;
+	  }
+	  static uint8Array2string(data) {
+	    const callSize = 25e3;
+	    let len = data.length, offset = 0, out = "";
+	    while (len) {
+	      const chunkLen = Math.min(len, callSize), chunk = data.slice(offset, offset + chunkLen);
+	      out += String.fromCharCode.apply(null, Array.from(chunk));
+	      offset += chunkLen;
+	      len -= chunkLen;
+	    }
+	    return out;
+	  }
+	  static composeError(name, errorObject, message, value, pos, len, line, hidden) {
+	    const customError = errorObject;
+	    customError.name = name;
+	    customError.message = message;
+	    customError.value = value;
+	    if (pos !== void 0) {
+	      customError.pos = pos;
+	    }
+	    if (len !== void 0) {
+	      customError.len = len;
+	    }
+	    if (line !== customError.line) {
+	      customError.line = line;
+	    }
+	    if (hidden !== void 0) {
+	      customError.hidden = hidden;
+	    }
+	    let errorLen = customError.len;
+	    if (errorLen === void 0 && customError.value !== void 0) {
+	      errorLen = String(customError.value).length;
+	    }
+	    const endPos = (customError.pos || 0) + (errorLen || 0), lineMsg = customError.line !== void 0 ? " in " + customError.line : "", posMsg = pos !== void 0 ? " at pos " + (pos !== endPos ? customError.pos + "-" + endPos : customError.pos) : "";
+	    customError.shortMessage = customError.message + (lineMsg || posMsg) + ": " + customError.value;
+	    customError.message += lineMsg + posMsg + ": " + customError.value;
+	    return customError;
+	  }
+	  static composeVmError(name, errorObject, errCode, value) {
+	    const customError = _Utils.composeError(name, errorObject, String(errCode), value);
+	    customError.errCode = errCode;
+	    return customError;
+	  }
+	};
+	_Utils.debug = 0;
+	_Utils.console = console;
+	let Utils = _Utils;
+
+	const _DiskImage = class _DiskImage {
+	  constructor(options) {
+	    this.diskInfo = _DiskImage.getInitialDiskInfo();
+	    this.options = {
+	      data: "",
+	      quiet: false
+	    };
+	    this.setOptions(options);
+	  }
+	  getOptions() {
+	    return this.options;
+	  }
+	  setOptions(options) {
+	    const currentData = this.options.data;
+	    Object.assign(this.options, options);
+	    if (this.options.data !== currentData) {
+	      this.diskInfo.ident = "";
+	      this.diskInfo.trackInfo.ident = "";
+	    }
+	  }
+	  static getInitialDiskInfo() {
+	    const diskInfo = {
+	      ident: "",
+	      creator: "",
+	      tracks: 0,
+	      heads: 0,
+	      trackSize: 0,
+	      trackInfo: {
+	        ident: "",
+	        sectorInfoList: []
+	      },
+	      trackSizes: [],
+	      trackInfoPosList: [],
+	      extended: false
+	    };
+	    return diskInfo;
+	  }
+	  getFormatDescriptor() {
+	    const formatDescriptor = this.formatDescriptor;
+	    if (!formatDescriptor) {
+	      throw this.composeError(Error(), "getFormatDescriptor: formatDescriptor:", String(formatDescriptor));
+	    }
+	    return formatDescriptor;
+	  }
+	  composeError(error, message, value, pos) {
+	    const len = 0;
+	    return Utils.composeError("DiskImage", error, this.options.diskName + ": " + message, value, pos || 0, len);
+	  }
+	  static testDiskIdent(ident) {
+	    const diskType = _DiskImage.diskInfoIdentMap[ident] || 0;
+	    return diskType;
+	  }
+	  readUtf(pos, len) {
+	    const out = this.options.data.substring(pos, pos + len);
+	    if (out.length !== len) {
+	      throw this.composeError(new Error(), "End of File", "", pos);
+	    }
+	    return out;
+	  }
+	  readUInt8(pos) {
+	    const num = this.options.data.charCodeAt(pos);
+	    if (isNaN(num)) {
+	      throw this.composeError(new Error(), "End of File", String(num), pos);
+	    }
+	    return num;
+	  }
+	  readUInt16(pos) {
+	    return this.readUInt8(pos) + this.readUInt8(pos + 1) * 256;
+	  }
+	  static uInt8ToString(value) {
+	    return String.fromCharCode(value);
+	  }
+	  static uInt16ToString(value) {
+	    return _DiskImage.uInt8ToString(value & 255) + _DiskImage.uInt8ToString(value >> 8 & 255);
+	  }
+	  static uInt24ToString(value) {
+	    return _DiskImage.uInt16ToString(value & 65535) + _DiskImage.uInt8ToString(value >> 16);
+	  }
+	  readDiskInfo(diskInfo, pos) {
+	    const ident = this.readUtf(pos, 8), diskType = _DiskImage.testDiskIdent(ident);
+	    if (!diskType) {
+	      throw this.composeError(Error(), "Ident not found", ident, pos);
+	    }
+	    diskInfo.extended = diskType === 2;
+	    diskInfo.ident = ident + this.readUtf(pos + 8, 34 - 8);
+	    if (diskInfo.ident.substring(34 - 11, 34 - 11 + 9) !== "Disk-Info") {
+	      if (!this.options.quiet) {
+	        Utils.console.warn(this.composeError({}, "Disk ident not found", diskInfo.ident.substring(34 - 11, 34 - 11 + 9), pos + 34 - 11).message);
+	      }
+	    }
+	    diskInfo.creator = this.readUtf(pos + 34, 14);
+	    diskInfo.tracks = this.readUInt8(pos + 48);
+	    diskInfo.heads = this.readUInt8(pos + 49);
+	    diskInfo.trackSize = this.readUInt16(pos + 50);
+	    const trackSizes = [], trackInfoPosList = [], trackSizeCount = diskInfo.tracks * diskInfo.heads;
+	    let trackInfoPos = _DiskImage.diskInfoSize;
+	    pos += 52;
+	    for (let i = 0; i < trackSizeCount; i += 1) {
+	      trackInfoPosList.push(trackInfoPos);
+	      const trackSize = diskInfo.trackSize || this.readUInt8(pos + i) * 256;
+	      trackSizes.push(trackSize);
+	      trackInfoPos += trackSize;
+	    }
+	    diskInfo.trackSizes = trackSizes;
+	    diskInfo.trackInfoPosList = trackInfoPosList;
+	    diskInfo.trackInfo.ident = "";
+	    if (Utils.debug > 1) {
+	      Utils.console.debug("readDiskInfo: extended=" + diskInfo.extended + ", tracks=" + diskInfo.tracks + ", heads=" + diskInfo.heads + ", trackSize=" + diskInfo.trackSize);
+	    }
+	  }
+	  static createDiskInfoAsString(diskInfo) {
+	    const diskInfoString = diskInfo.ident + diskInfo.creator + _DiskImage.uInt8ToString(diskInfo.tracks) + _DiskImage.uInt8ToString(diskInfo.heads) + _DiskImage.uInt16ToString(diskInfo.trackSize) + _DiskImage.uInt8ToString(0).repeat(204);
+	    return diskInfoString;
+	  }
+	  readTrackInfo(trackInfo, pos) {
+	    const trackInfoSize = _DiskImage.trackInfoSize, sectorInfoList = trackInfo.sectorInfoList, trackDataPos = pos + trackInfoSize;
+	    trackInfo.ident = this.readUtf(pos, 12);
+	    if (trackInfo.ident.substring(0, 10) !== "Track-Info") {
+	      if (!this.options.quiet) {
+	        Utils.console.warn(this.composeError({}, "Track ident not found", trackInfo.ident.substring(0, 10), pos).message);
+	      }
+	    }
+	    trackInfo.track = this.readUInt8(pos + 16);
+	    trackInfo.head = this.readUInt8(pos + 17);
+	    trackInfo.dataRate = this.readUInt8(pos + 18);
+	    trackInfo.recMode = this.readUInt8(pos + 19);
+	    trackInfo.bps = this.readUInt8(pos + 20);
+	    trackInfo.spt = this.readUInt8(pos + 21);
+	    trackInfo.gap3 = this.readUInt8(pos + 22);
+	    trackInfo.fill = this.readUInt8(pos + 23);
+	    sectorInfoList.length = trackInfo.spt;
+	    const sectorNum2Index = {};
+	    trackInfo.sectorNum2Index = sectorNum2Index;
+	    pos += 24;
+	    let sectorPos = trackDataPos;
+	    for (let i = 0; i < trackInfo.spt; i += 1) {
+	      const sectorInfo = sectorInfoList[i] || {};
+	      sectorInfoList[i] = sectorInfo;
+	      sectorInfo.dataPos = sectorPos;
+	      sectorInfo.track = this.readUInt8(pos);
+	      sectorInfo.head = this.readUInt8(pos + 1);
+	      sectorInfo.sector = this.readUInt8(pos + 2);
+	      sectorInfo.bps = this.readUInt8(pos + 3);
+	      sectorInfo.state1 = this.readUInt8(pos + 4);
+	      sectorInfo.state2 = this.readUInt8(pos + 5);
+	      const sectorSize = this.readUInt16(pos + 6) || 128 << trackInfo.bps;
+	      sectorInfo.sectorSize = sectorSize;
+	      sectorPos += sectorSize;
+	      sectorNum2Index[sectorInfo.sector] = i;
+	      pos += 8;
+	    }
+	  }
+	  static createTrackInfoAsString(trackInfo) {
+	    const sectorInfoList = trackInfo.sectorInfoList;
+	    let trackInfoString = trackInfo.ident + _DiskImage.uInt8ToString(0).repeat(4) + _DiskImage.uInt8ToString(trackInfo.track) + _DiskImage.uInt8ToString(trackInfo.head) + _DiskImage.uInt8ToString(trackInfo.dataRate) + _DiskImage.uInt8ToString(trackInfo.recMode) + _DiskImage.uInt8ToString(trackInfo.bps) + _DiskImage.uInt8ToString(trackInfo.spt) + _DiskImage.uInt8ToString(trackInfo.gap3) + _DiskImage.uInt8ToString(trackInfo.fill);
+	    for (let i = 0; i < trackInfo.spt; i += 1) {
+	      const sectorInfo = sectorInfoList[i], sectorinfoString = _DiskImage.uInt8ToString(sectorInfo.track) + _DiskImage.uInt8ToString(sectorInfo.head) + _DiskImage.uInt8ToString(sectorInfo.sector) + _DiskImage.uInt8ToString(sectorInfo.bps) + _DiskImage.uInt8ToString(sectorInfo.state1) + _DiskImage.uInt8ToString(sectorInfo.state2) + _DiskImage.uInt16ToString(0);
+	      trackInfoString += sectorinfoString;
+	    }
+	    trackInfoString += _DiskImage.uInt8ToString(0).repeat(_DiskImage.trackInfoSize - trackInfoString.length);
+	    return trackInfoString;
+	  }
+	  seekTrack(diskInfo, track, head) {
+	    if (!diskInfo.ident) {
+	      this.readDiskInfo(diskInfo, 0);
+	    }
+	    const trackInfo = diskInfo.trackInfo;
+	    if (trackInfo.ident && trackInfo.track === track && trackInfo.head === head) {
+	      return;
+	    }
+	    const trackInfoPos = diskInfo.trackInfoPosList[track * diskInfo.heads + head];
+	    if (trackInfoPos === void 0) {
+	      throw this.composeError(new Error(), "Track not found", String(track));
+	    }
+	    this.readTrackInfo(trackInfo, trackInfoPos);
+	  }
+	  static sectorNum2Index(trackInfo, sector) {
+	    const sectorIndex = trackInfo.sectorNum2Index[sector];
+	    return sectorIndex;
+	  }
+	  static seekSector(sectorInfoList, sectorIndex) {
+	    return sectorInfoList[sectorIndex];
+	  }
+	  readSector(trackInfo, sector) {
+	    const sectorIndex = _DiskImage.sectorNum2Index(trackInfo, sector);
+	    if (sectorIndex === void 0) {
+	      throw this.composeError(Error(), "Track " + trackInfo.track + ": Sector not found", String(sector), 0);
+	    }
+	    const sectorInfo = _DiskImage.seekSector(trackInfo.sectorInfoList, sectorIndex), out = this.readUtf(sectorInfo.dataPos, sectorInfo.sectorSize);
+	    return out;
+	  }
+	  writeSector(trackInfo, sector, sectorData) {
+	    const sectorIndex = _DiskImage.sectorNum2Index(trackInfo, sector);
+	    if (sectorIndex === void 0) {
+	      throw this.composeError(Error(), "Track " + trackInfo.track + ": Sector not found", String(sector), 0);
+	    }
+	    const sectorInfo = _DiskImage.seekSector(trackInfo.sectorInfoList, sectorIndex), data = this.options.data;
+	    if (sectorData.length !== sectorInfo.sectorSize) {
+	      Utils.console.error(this.composeError({}, "sectordata.length " + sectorData.length + " <> sectorSize " + sectorInfo.sectorSize, String(0)));
+	    }
+	    this.options.data = data.substring(0, sectorInfo.dataPos) + sectorData + data.substring(sectorInfo.dataPos + sectorInfo.sectorSize);
+	  }
+	  // ...
+	  composeFormatDescriptor(format) {
+	    const derivedFormatDescriptor = _DiskImage.formatDescriptors[format];
+	    if (!derivedFormatDescriptor) {
+	      throw this.composeError(Error(), "Unknown format", format);
+	    }
+	    let formatDescriptor;
+	    if (derivedFormatDescriptor.parentRef) {
+	      const parentFormatDescriptor = this.composeFormatDescriptor(derivedFormatDescriptor.parentRef);
+	      formatDescriptor = Object.assign({}, parentFormatDescriptor, derivedFormatDescriptor);
+	    } else {
+	      formatDescriptor = Object.assign({}, derivedFormatDescriptor);
+	    }
+	    return formatDescriptor;
+	  }
+	  determineFormat(diskInfo) {
+	    const trackInfo = diskInfo.trackInfo, track = 0, head = 0;
+	    this.seekTrack(diskInfo, track, head);
+	    let firstSector = 255;
+	    for (let i = 0; i < trackInfo.spt; i += 1) {
+	      const sector = trackInfo.sectorInfoList[i].sector;
+	      if (sector < firstSector) {
+	        firstSector = sector;
+	      }
+	    }
+	    let format;
+	    if (firstSector === 193) {
+	      format = "data";
+	    } else if (firstSector === 65) {
+	      format = "system";
+	    } else if (firstSector === 145 && diskInfo.tracks === 80) {
+	      format = "parados80";
+	    } else if (firstSector === 1 && diskInfo.tracks === 80) {
+	      format = "big780k";
+	    } else {
+	      throw this.composeError(Error(), "Unknown format with sector", String(firstSector));
+	    }
+	    if (diskInfo.heads > 1) {
+	      format += _DiskImage.twoHeads;
+	    }
+	    if (Utils.debug > 1) {
+	      Utils.console.debug("determineFormat: format=", format);
+	    }
+	    return format;
+	  }
+	  createImage(format) {
+	    const formatDescriptor = this.composeFormatDescriptor(format), sectorInfoList = [], sectorSize = 128 << formatDescriptor.bps, sectorInfo = {
+	      track: 0,
+	      head: 0,
+	      sector: 0,
+	      bps: formatDescriptor.bps,
+	      state1: 0,
+	      state2: 0,
+	      sectorSize,
+	      dataPos: 0
+	    }, trackInfo = {
+	      ident: "Track-Info\r\n",
+	      track: 0,
+	      head: 0,
+	      dataRate: 0,
+	      recMode: 0,
+	      bps: formatDescriptor.bps,
+	      spt: formatDescriptor.spt,
+	      gap3: formatDescriptor.gap3,
+	      fill: formatDescriptor.fill,
+	      sectorInfoList,
+	      sectorNum2Index: {}
+	    }, diskInfo = {
+	      ident: "MV - CPCEMU Disk-File\r\nDisk-Info\r\n",
+	      // 34
+	      creator: (this.options.creator || "CpcBasicTS").padEnd(14, " "),
+	      // 14
+	      tracks: formatDescriptor.tracks,
+	      heads: formatDescriptor.heads,
+	      trackSize: _DiskImage.trackInfoSize + formatDescriptor.spt * sectorSize,
+	      // eslint-disable-line no-bitwise
+	      trackInfo,
+	      trackSizes: [],
+	      // only for extended DSK format
+	      trackInfoPosList: [],
+	      extended: false
+	    }, emptySectorData = _DiskImage.uInt8ToString(formatDescriptor.fill).repeat(sectorSize);
+	    for (let i = 0; i < trackInfo.spt; i += 1) {
+	      const sectorInfoClone = {
+	        ...sectorInfo
+	      };
+	      sectorInfoClone.sector = formatDescriptor.firstSector + i;
+	      trackInfo.sectorNum2Index[sectorInfoClone.sector] = i;
+	      sectorInfoList.push(sectorInfoClone);
+	    }
+	    let image = _DiskImage.createDiskInfoAsString(diskInfo), trackInfoPos = _DiskImage.diskInfoSize;
+	    for (let track = 0; track < formatDescriptor.tracks; track += 1) {
+	      for (let head = 0; head < formatDescriptor.heads; head += 1) {
+	        trackInfo.track = track;
+	        trackInfo.head = head;
+	        diskInfo.trackInfoPosList.push(trackInfoPos);
+	        for (let sector = 0; sector < trackInfo.spt; sector += 1) {
+	          const sectorInfo2 = sectorInfoList[sector];
+	          sectorInfo2.track = track;
+	          sectorInfo2.head = head;
+	          sectorInfo2.dataPos = trackInfoPos + _DiskImage.trackInfoSize + sector * sectorInfo2.sectorSize;
+	        }
+	        const trackAsString = _DiskImage.createTrackInfoAsString(trackInfo);
+	        image += trackAsString;
+	        for (let sector = 0; sector < formatDescriptor.spt; sector += 1) {
+	          image += emptySectorData;
+	        }
+	        trackInfoPos += diskInfo.trackSize;
+	      }
+	    }
+	    this.diskInfo = diskInfo;
+	    this.formatDescriptor = formatDescriptor;
+	    return image;
+	  }
+	  formatImage(format) {
+	    const image = this.createImage(format);
+	    this.options.data = image;
+	    return image;
+	  }
+	  static fnRemoveHighBit7(str) {
+	    let out = "";
+	    for (let i = 0; i < str.length; i += 1) {
+	      const char = str.charCodeAt(i);
+	      out += String.fromCharCode(char & 127);
+	    }
+	    return out;
+	  }
+	  readDirectoryExtents(extents, pos, endPos) {
+	    while (pos < endPos) {
+	      const extent = {
+	        user: this.readUInt8(pos),
+	        name: this.readUtf(pos + 1, 8),
+	        ext: this.readUtf(pos + 9, 3),
+	        // extension with flags
+	        extent: this.readUInt8(pos + 12),
+	        lastRecBytes: this.readUInt8(pos + 13),
+	        extentHi: this.readUInt8(pos + 14),
+	        // used for what?
+	        records: this.readUInt8(pos + 15),
+	        blocks: []
+	      };
+	      pos += 16;
+	      const blocks = extent.blocks;
+	      for (let i = 0; i < 16; i += 1) {
+	        const block = this.readUInt8(pos + i);
+	        blocks.push(block);
+	      }
+	      pos += 16;
+	      extents.push(extent);
+	    }
+	    return extents;
+	  }
+	  static createDirectoryExtentAsString(extent) {
+	    let extentString = _DiskImage.uInt8ToString(extent.user) + extent.name + extent.ext + _DiskImage.uInt8ToString(extent.extent) + _DiskImage.uInt8ToString(extent.lastRecBytes) + _DiskImage.uInt8ToString(extent.extentHi) + _DiskImage.uInt8ToString(extent.records), blockString = "";
+	    for (let i = 0; i < extent.blocks.length; i += 1) {
+	      blockString += _DiskImage.uInt8ToString(extent.blocks[i]);
+	    }
+	    extentString += blockString;
+	    return extentString;
+	  }
+	  static createSeveralDirectoryExtentsAsString(extents, first, last) {
+	    let extentString = "";
+	    for (let i = first; i < last; i += 1) {
+	      extentString += _DiskImage.createDirectoryExtentAsString(extents[i]);
+	    }
+	    return extentString;
+	  }
+	  static fnSortByExtentNumber(a, b) {
+	    return a.extent - b.extent;
+	  }
+	  // do not know if we need to sort the extents per file, but...
+	  static sortFileExtents(dir) {
+	    for (const fileExtents of Object.values(dir)) {
+	      fileExtents.sort(_DiskImage.fnSortByExtentNumber);
+	    }
+	  }
+	  static prepareDirectoryList(extents, fill, reFilePattern) {
+	    const dir = {};
+	    for (let i = 0; i < extents.length; i += 1) {
+	      const extent = extents[i];
+	      if (fill === null || extent.user !== fill) {
+	        const name = _DiskImage.fnRemoveHighBit7(extent.name) + "." + _DiskImage.fnRemoveHighBit7(extent.ext);
+	        if (!reFilePattern || reFilePattern.test(name)) {
+	          if (!(name in dir)) {
+	            dir[name] = [];
+	          }
+	          dir[name].push(extent);
+	        }
+	      }
+	    }
+	    _DiskImage.sortFileExtents(dir);
+	    return dir;
+	  }
+	  static convertBlock2Sector(formatDescriptor, block) {
+	    const spt = formatDescriptor.spt, blockSectors = formatDescriptor.bls / 512, logSec = block * blockSectors, pos = {
+	      track: Math.floor(logSec / spt) + formatDescriptor.off,
+	      head: 0,
+	      // currently always 0
+	      sector: logSec % spt + formatDescriptor.firstSector
+	    };
+	    return pos;
+	  }
+	  readAllDirectoryExtents(diskInfo, formatDescriptor, extents) {
+	    const directorySectors = 4, off = formatDescriptor.off, firstSector = formatDescriptor.firstSector, trackInfo = diskInfo.trackInfo, sectorInfoList = trackInfo.sectorInfoList;
+	    this.seekTrack(diskInfo, off, 0);
+	    for (let i = 0; i < directorySectors; i += 1) {
+	      const sectorIndex = _DiskImage.sectorNum2Index(trackInfo, firstSector + i);
+	      if (sectorIndex === void 0) {
+	        throw this.composeError(Error(), "Cannot read directory at track " + off + " sector", String(firstSector));
+	      }
+	      const sectorInfo = _DiskImage.seekSector(sectorInfoList, sectorIndex);
+	      this.readDirectoryExtents(extents, sectorInfo.dataPos, sectorInfo.dataPos + sectorInfo.sectorSize);
+	    }
+	    return extents;
+	  }
+	  writeAllDirectoryExtents(diskInfo, formatDescriptor, extents) {
+	    const directoryBlocks = 2, extentsPerBlock = extents.length / directoryBlocks;
+	    for (let i = 0; i < directoryBlocks; i += 1) {
+	      const blockData = _DiskImage.createSeveralDirectoryExtentsAsString(extents, i * extentsPerBlock, (i + 1) * extentsPerBlock);
+	      this.writeBlock(diskInfo, formatDescriptor, i, blockData);
+	    }
+	  }
+	  readDirectory() {
+	    const diskInfo = this.diskInfo, format = this.determineFormat(diskInfo), formatDescriptor = this.composeFormatDescriptor(format), extents = [];
+	    this.formatDescriptor = formatDescriptor;
+	    this.readAllDirectoryExtents(diskInfo, formatDescriptor, extents);
+	    return _DiskImage.prepareDirectoryList(extents, this.formatDescriptor.fill);
+	  }
+	  static nextSector(formatDescriptor, pos) {
+	    pos.sector += 1;
+	    if (pos.sector >= formatDescriptor.firstSector + formatDescriptor.spt) {
+	      pos.track += 1;
+	      pos.sector = formatDescriptor.firstSector;
+	    }
+	  }
+	  readBlock(diskInfo, formatDescriptor, block) {
+	    const blockSectors = formatDescriptor.bls / 512, pos = _DiskImage.convertBlock2Sector(formatDescriptor, block);
+	    let out = "";
+	    if (pos.track >= diskInfo.tracks) {
+	      Utils.console.error(this.composeError({}, "Block " + block + ": Track out of range", String(pos.track)));
+	    }
+	    if (pos.head >= diskInfo.heads) {
+	      Utils.console.error(this.composeError({}, "Block " + block + ": Head out of range", String(pos.track)));
+	    }
+	    for (let i = 0; i < blockSectors; i += 1) {
+	      this.seekTrack(diskInfo, pos.track, pos.head);
+	      out += this.readSector(diskInfo.trackInfo, pos.sector);
+	      _DiskImage.nextSector(formatDescriptor, pos);
+	    }
+	    return out;
+	  }
+	  writeBlock(diskInfo, formatDescriptor, block, blockData) {
+	    const blockSectors = formatDescriptor.bls / 512, sectorSize = 128 << formatDescriptor.bps, pos = _DiskImage.convertBlock2Sector(formatDescriptor, block);
+	    if (pos.track >= diskInfo.tracks) {
+	      Utils.console.error(this.composeError({}, "Block " + block + ": Track out of range", String(pos.track)));
+	    }
+	    if (pos.head >= diskInfo.heads) {
+	      Utils.console.error(this.composeError({}, "Block " + block + ": Head out of range", String(pos.track)));
+	    }
+	    if (blockData.length !== blockSectors * sectorSize) {
+	      Utils.console.error(this.composeError({}, "blockData.length " + blockData.length + " <> blockSize " + blockSectors * sectorSize, String(0)));
+	    }
+	    for (let i = 0; i < blockSectors; i += 1) {
+	      this.seekTrack(diskInfo, pos.track, pos.head);
+	      const sectorData = blockData.substring(i * sectorSize, (i + 1) * sectorSize);
+	      this.writeSector(diskInfo.trackInfo, pos.sector, sectorData);
+	      _DiskImage.nextSector(formatDescriptor, pos);
+	    }
+	  }
+	  readExtents(diskInfo, formatDescriptor, fileExtents) {
+	    const recPerBlock = formatDescriptor.bls / 128;
+	    let out = "";
+	    for (let i = 0; i < fileExtents.length; i += 1) {
+	      const extent = fileExtents[i], blocks = extent.blocks;
+	      let records = extent.records;
+	      if (extent.extent > 0) {
+	        if (recPerBlock > 8) {
+	          records += extent.extent * 128;
+	        }
+	      }
+	      for (let blockIndex = 0; blockIndex < blocks.length; blockIndex += 1) {
+	        let block = this.readBlock(diskInfo, formatDescriptor, blocks[blockIndex]);
+	        if (records < recPerBlock) {
+	          block = block.substring(0, 128 * records);
+	        }
+	        out += block;
+	        records -= recPerBlock;
+	        if (records <= 0) {
+	          break;
+	        }
+	      }
+	    }
+	    return out;
+	  }
+	  readFile(fileExtents) {
+	    const diskInfo = this.diskInfo, formatDescriptor = this.getFormatDescriptor();
+	    let out = this.readExtents(diskInfo, formatDescriptor, fileExtents);
+	    const header = _DiskImage.parseAmsdosHeader(out);
+	    let realLen;
+	    if (header) {
+	      const amsdosHeaderLength = 128;
+	      realLen = header.length + amsdosHeaderLength;
+	    }
+	    if (realLen === void 0) {
+	      const fileLen = out.length, lastRecPos = fileLen > 128 ? fileLen - 128 : 0, index = out.indexOf(String.fromCharCode(26), lastRecPos);
+	      if (index >= 0) {
+	        realLen = index;
+	        if (Utils.debug > 0) {
+	          Utils.console.debug("readFile: ASCII file length " + fileLen + " truncated to " + realLen);
+	        }
+	      }
+	    }
+	    if (realLen !== void 0) {
+	      out = out.substring(0, realLen);
+	    }
+	    return out;
+	  }
+	  static getFreeExtents(extents, fill) {
+	    const freeExtents = [];
+	    for (let i = 0; i < extents.length; i += 1) {
+	      if (extents[i].user === fill) {
+	        freeExtents.push(i);
+	      }
+	    }
+	    return freeExtents;
+	  }
+	  static getBlockMask(extents, fill, dsm, al0, al1) {
+	    const blockMask = [];
+	    for (let i = 0; i < dsm - 1; i += 1) {
+	      blockMask[i] = false;
+	    }
+	    let mask = 128;
+	    for (let i = 0; i < 8; i += 1) {
+	      if (al0 & mask) {
+	        blockMask[i] = true;
+	      }
+	      mask >>= 1;
+	    }
+	    mask = 128;
+	    for (let i = 8; i < 16; i += 1) {
+	      if (al1 & mask) {
+	        blockMask[i] = true;
+	      }
+	      mask >>= 1;
+	    }
+	    for (let i = 0; i < extents.length; i += 1) {
+	      const extent = extents[i], blockList = extent.blocks;
+	      if (extent.user !== fill) {
+	        for (let blockindex = 0; blockindex < blockList.length; blockindex += 1) {
+	          const block = blockList[blockindex];
+	          if (block) {
+	            if (blockMask[block]) {
+	              Utils.console.warn("getBlockMask: Block number already in use: ", block);
+	            }
+	            blockMask[block] = true;
+	          } else {
+	            break;
+	          }
+	        }
+	      }
+	    }
+	    return blockMask;
+	  }
+	  static getFreeBlocks(blockMask, dsm) {
+	    const freeBlocks = [];
+	    for (let i = 0; i < dsm; i += 1) {
+	      if (!blockMask[i]) {
+	        freeBlocks.push(i);
+	      }
+	    }
+	    return freeBlocks;
+	  }
+	  static getFilenameAndExtension(filename) {
+	    let [name1, ext1] = filename.split(".");
+	    name1 = name1.substring(0, 8).toUpperCase().padEnd(8, " ");
+	    ext1 = ext1.substring(0, 3).toUpperCase().padEnd(3, " ");
+	    return [name1, ext1];
+	  }
+	  writeFile(filename, data) {
+	    const diskInfo = this.diskInfo, formatDescriptor = this.getFormatDescriptor(), extents = [];
+	    this.readAllDirectoryExtents(diskInfo, formatDescriptor, extents);
+	    const fill = formatDescriptor.fill, freeExtents = _DiskImage.getFreeExtents(extents, formatDescriptor.fill), sectors = (formatDescriptor.tracks - formatDescriptor.off) * formatDescriptor.spt, ssize = 128 << formatDescriptor.bps, dsm = sectors * ssize / formatDescriptor.bls | 0, al0 = formatDescriptor.al0, al1 = formatDescriptor.al1, blockMask = _DiskImage.getBlockMask(extents, fill, dsm, al0, al1), freeBlocks = _DiskImage.getFreeBlocks(blockMask, dsm);
+	    if (Utils.debug > 0) {
+	      Utils.console.debug("writeFile: freeExtents=", freeExtents.length, ", freeBlocks=", freeBlocks);
+	    }
+	    if (!freeBlocks.length) {
+	      Utils.console.warn("writeFile: " + filename + ": No space left!");
+	      return false;
+	    }
+	    if (!freeExtents.length) {
+	      Utils.console.warn("writeFile: " + filename + ": Directory full!");
+	      return false;
+	    }
+	    const [name1, ext1] = _DiskImage.getFilenameAndExtension(filename), fileSize = data.length, bls = formatDescriptor.bls, requiredBlocks = (fileSize + bls - 1) / bls | 0;
+	    if (requiredBlocks > freeBlocks.length) {
+	      const requiredKB = requiredBlocks * bls / 1024 | 0, freeKB = freeBlocks.length * bls / 1024 | 0;
+	      Utils.console.warn("writeFile: " + filename + ": Not enough space left (" + requiredKB + "K > " + freeKB + "K). Ignoring.");
+	      return false;
+	    }
+	    const blocksPerExtent = 16, requiredExtents = (requiredBlocks + blocksPerExtent - 1) / blocksPerExtent | 0;
+	    if (requiredExtents > freeExtents.length) {
+	      Utils.console.warn("writeFile: " + filename + ": Directory full!");
+	      return false;
+	    }
+	    let size = fileSize, extent, extentCnt = 0, blockCnt = 0;
+	    while (size > 0) {
+	      if (!extent || blockCnt >= 16) {
+	        const records = (size + 128 - 1) / 128 | 0;
+	        extent = extents[freeExtents[extentCnt]];
+	        extent.user = 0;
+	        extent.name = name1;
+	        extent.ext = ext1;
+	        extent.extent = extentCnt;
+	        extent.lastRecBytes = 0;
+	        extent.extentHi = 0;
+	        extent.records = records > 128 ? 128 : records;
+	        extent.blocks.length = 0;
+	        for (let i = 0; i < 16; i += 1) {
+	          extent.blocks[i] = 0;
+	        }
+	        extentCnt += 1;
+	        blockCnt = 0;
+	      }
+	      const thisSize = size > bls ? bls : size;
+	      let dataChunk = data.substring(fileSize - size, fileSize - size + thisSize);
+	      if (thisSize < bls) {
+	        dataChunk += _DiskImage.uInt8ToString(26);
+	        const remain = bls - thisSize - 1;
+	        dataChunk += _DiskImage.uInt8ToString(formatDescriptor.fill).repeat(remain);
+	      }
+	      const block = freeBlocks[(extentCnt - 1) * 16 + blockCnt];
+	      this.writeBlock(diskInfo, formatDescriptor, block, dataChunk);
+	      extent.blocks[blockCnt] = block;
+	      blockCnt += 1;
+	      size -= thisSize;
+	    }
+	    this.writeAllDirectoryExtents(diskInfo, formatDescriptor, extents);
+	    return true;
+	  }
+	  static isSectorEmpty(data, index, size, fill) {
+	    const endIndex = index + size <= data.length ? index + size : data.length - index;
+	    let isEmpty = true;
+	    for (let i = index; i < endIndex; i += 1) {
+	      if (data.charCodeAt(i) !== fill) {
+	        isEmpty = false;
+	        break;
+	      }
+	    }
+	    return isEmpty;
+	  }
+	  stripEmptyTracks() {
+	    const diskInfo = this.diskInfo, format = this.determineFormat(diskInfo), formatDescriptor = this.composeFormatDescriptor(format), tracks = diskInfo.tracks, firstDataTrack = formatDescriptor.off, head = 0;
+	    let data = this.options.data;
+	    this.formatDescriptor = formatDescriptor;
+	    for (let track = firstDataTrack; track < tracks; track += 1) {
+	      this.seekTrack(diskInfo, track, head);
+	      const trackInfo = diskInfo.trackInfo, fill = diskInfo.trackInfo.fill, sectorInfoList = trackInfo.sectorInfoList;
+	      let isEmpty = true;
+	      for (let i = 0; i < trackInfo.spt; i += 1) {
+	        const sectorInfo = sectorInfoList[i];
+	        if (!_DiskImage.isSectorEmpty(data, sectorInfo.dataPos, sectorInfo.sectorSize, fill)) {
+	          isEmpty = false;
+	          break;
+	        }
+	      }
+	      if (isEmpty) {
+	        diskInfo.tracks = track;
+	        const trackDataPos = sectorInfoList[0].dataPos;
+	        data = _DiskImage.createDiskInfoAsString(diskInfo) + data.substring(_DiskImage.diskInfoSize, trackDataPos - _DiskImage.trackInfoSize);
+	        this.options.data = data;
+	        break;
+	      }
+	    }
+	    return data;
+	  }
+	  /* eslint-enable array-element-newline */
+	  static unOrProtectData(data) {
+	    const table1 = _DiskImage.protectTable[0], table2 = _DiskImage.protectTable[1];
+	    let out = "";
+	    for (let i = 0; i < data.length; i += 1) {
+	      let byte = data.charCodeAt(i);
+	      byte ^= table1[(i & 127) % table1.length] ^ table2[(i & 127) % table2.length];
+	      out += String.fromCharCode(byte);
+	    }
+	    return out;
+	  }
+	  // ...
+	  static computeChecksum(data) {
+	    let sum = 0;
+	    for (let i = 0; i < data.length; i += 1) {
+	      sum += data.charCodeAt(i);
+	    }
+	    return sum;
+	  }
+	  static hasAmsdosHeader(data) {
+	    let hasHeader = false;
+	    if (data.length >= 128) {
+	      const computed = _DiskImage.computeChecksum(data.substring(0, 66)), sum = data.charCodeAt(67) + data.charCodeAt(68) * 256;
+	      hasHeader = computed === sum;
+	    }
+	    return hasHeader;
+	  }
+	  static parseAmsdosHeader(data) {
+	    const typeMap = {
+	      0: "T",
+	      // tokenized BASIC (T=not official)
+	      1: "P",
+	      // protected BASIC (also tokenized)
+	      2: "B",
+	      // Binary
+	      8: "G",
+	      // GENA3 Assember (G=not official)
+	      22: "A"
+	      // ASCII
+	    };
+	    let header;
+	    if (_DiskImage.hasAmsdosHeader(data)) {
+	      header = {
+	        user: data.charCodeAt(0),
+	        name: data.substring(1, 1 + 8),
+	        ext: data.substring(9, 9 + 3),
+	        typeNumber: data.charCodeAt(18),
+	        start: data.charCodeAt(21) + data.charCodeAt(22) * 256,
+	        pseudoLen: data.charCodeAt(24) + data.charCodeAt(25) * 256,
+	        entry: data.charCodeAt(26) + data.charCodeAt(27) * 256,
+	        length: data.charCodeAt(64) + data.charCodeAt(65) * 256 + data.charCodeAt(66) * 65536,
+	        typeString: ""
+	      };
+	      header.typeString = typeMap[header.typeNumber] || typeMap[16];
+	    }
+	    return header;
+	  }
+	  static combineAmsdosHeader(header) {
+	    const typeMap = {
+	      T: 0,
+	      // tokenized BASIC (T=not official)
+	      P: 1,
+	      // protected BASIC
+	      B: 2,
+	      // Binary
+	      G: 8,
+	      // GENA3 Assember (G=not official)
+	      A: 22
+	      // ASCII
+	    };
+	    let type = header.typeNumber;
+	    if (header.typeString) {
+	      type = typeMap[header.typeString];
+	      if (type === void 0) {
+	        type = typeMap.A;
+	      }
+	    }
+	    let length = header.pseudoLen || header.length;
+	    if (length > 65535) {
+	      length = 65535;
+	    }
+	    const data1 = _DiskImage.uInt8ToString(header.user || 0) + (header.name || "").padEnd(8, " ") + (header.ext || "").padEnd(3, " ") + _DiskImage.uInt16ToString(0) + _DiskImage.uInt16ToString(0) + _DiskImage.uInt8ToString(0) + _DiskImage.uInt8ToString(0) + _DiskImage.uInt8ToString(type) + _DiskImage.uInt16ToString(0) + _DiskImage.uInt16ToString(header.start || 0) + _DiskImage.uInt8ToString(0) + _DiskImage.uInt16ToString(length) + _DiskImage.uInt16ToString(header.entry || 0) + "\0".repeat(36) + _DiskImage.uInt24ToString(header.length), checksum = _DiskImage.computeChecksum(data1), data = data1 + _DiskImage.uInt16ToString(checksum) + "\0".repeat(59);
+	    return data;
+	  }
+	  static createAmsdosHeader(parameter) {
+	    const header = {
+	      user: 0,
+	      name: "",
+	      ext: "",
+	      typeNumber: 0,
+	      start: 0,
+	      pseudoLen: 0,
+	      entry: 0,
+	      length: 0,
+	      typeString: "",
+	      ...parameter
+	    };
+	    return header;
+	  }
+	};
+	_DiskImage.twoHeads = "2h";
+	_DiskImage.formatDescriptors = {
+	  data: {
+	    tracks: 40,
+	    // number of tracks (1-85)
+	    heads: 1,
+	    // number of heads/sides (1-2)
+	    // head: 0, // head number?
+	    bps: 2,
+	    // Bytes per Sector (1-5)
+	    spt: 9,
+	    // Sectors per Track (1-18)
+	    gap3: 78,
+	    // gap between ID and data
+	    fill: 229,
+	    // filler byte
+	    firstSector: 193,
+	    // first sector number
+	    bls: 1024,
+	    // BLS: data block allocaton size (1024, 2048, 4096, 8192, 16384)
+	    // bsh: 3, // log2 BLS - 7
+	    // blm: 7, // BLS / 128 - 1
+	    al0: 192,
+	    // bit significant representation of reserved directory blocks 0..7 (0x80=0, 0xc00=0 and 1,,...)
+	    al1: 0,
+	    // bit significant representation of reserved directory blocks 8..15 (0x80=8,...)
+	    off: 0
+	    // number of reserved tracks (also the track where the directory starts)
+	  },
+	  data42t: {
+	    parentRef: "data",
+	    tracks: 42
+	  },
+	  // double sided data
+	  data2h: {
+	    parentRef: "data",
+	    heads: 2
+	  },
+	  system: {
+	    parentRef: "data",
+	    firstSector: 65,
+	    off: 2
+	  },
+	  // double sided system
+	  system2h: {
+	    parentRef: "system",
+	    heads: 2
+	  },
+	  vortex: {
+	    parentRef: "data",
+	    tracks: 80,
+	    heads: 2,
+	    firstSector: 1
+	  },
+	  "3dos": {
+	    parentRef: "data",
+	    firstSector: 0
+	  },
+	  parados80: {
+	    // 396K (https://www.cpcwiki.eu/imgs/0/0d/Parados.pdf)
+	    parentRef: "data",
+	    tracks: 80,
+	    firstSector: 145,
+	    spt: 10,
+	    bls: 2048
+	  },
+	  big780k: {
+	    parentRef: "data",
+	    al0: 128,
+	    // block 0 reserved
+	    tracks: 80,
+	    off: 1,
+	    firstSector: 1
+	  },
+	  big780k2h: {
+	    parentRef: "big780k",
+	    heads: 2
+	  }
+	};
+	_DiskImage.diskInfoIdentMap = {
+	  "MV - CPC": 1,
+	  EXTENDED: 2
+	};
+	_DiskImage.diskInfoSize = 256;
+	_DiskImage.trackInfoSize = 256;
+	// ...
+	// see AMSDOS ROM, &D252
+	/* eslint-disable array-element-newline */
+	_DiskImage.protectTable = [
+	  [226, 157, 219, 26, 66, 41, 57, 198, 179, 198, 144, 69, 138],
+	  // 13 bytes
+	  [73, 177, 54, 240, 46, 30, 6, 42, 40, 25, 234]
+	  // 11 bytes
+	];
+	let DiskImage = _DiskImage;
+
 	const _Controller = class _Controller {
 	  constructor(engine, view, options = {}) {
 	    this.pressedUserKeys = /* @__PURE__ */ new Map();
@@ -36107,20 +37281,27 @@
 	    }
 	    this.view.setAreaInputList(ViewID.galleryAreaItems, inputs);
 	  }
-	  setExportSelectOptions(select) {
-	    const dirList = this.fnGetStorageDirectoryEntries(), items = [], editorText = _Controller.exportEditorText;
+	  setExportSelectOptions() {
+	    const dirList = this.fnGetStorageDirectoryEntries(), editorText = _Controller.exportEditorText, exportOptions = [];
 	    dirList.sort();
 	    dirList.unshift(editorText);
 	    for (let i = 0; i < dirList.length; i += 1) {
-	      const key = dirList[i], title = key, item = {
-	        value: key,
-	        text: title,
-	        title,
-	        selected: title === editorText
-	      };
-	      items.push(item);
+	      const key = dirList[i], title = key;
+	      let tokenized = key === editorText;
+	      if (key !== editorText) {
+	        const stored = this.tryLoadingFromLocalStorage(key);
+	        if (stored) {
+	          const metaAndData = this.engine.files.splitMeta(stored), meta = metaAndData.meta, looksLikeBasicName = /\.(?:bas|basic)$/i.test(key), looksLikeBasicData = /^\s*\d+\s+\S+/m.test(metaAndData.data);
+	          tokenized = meta.typeString === "T" || meta.typeString === "P" || (meta.typeString === "A" || meta.typeString === "") && (looksLikeBasicName || looksLikeBasicData);
+	        }
+	      }
+	      exportOptions.push({
+	        name: key,
+	        selected: title === editorText,
+	        tokenized
+	      });
 	    }
-	    this.view.setSelectOptions(select, items);
+	    this.view.setExportFileOptions(ViewID.exportFileOptions, exportOptions);
 	  }
 	  updateStorageDatabase(action, key) {
 	    if (!this.hasStorageDatabase) {
@@ -36337,7 +37518,7 @@
 	        applySnapshot: (value) => this.runtime.applySnapshot(value),
 	        importArchive: (value, type) => {
 	          const imported = [];
-	          this.getFileHandler().fnLoad2(value, inFile.name, type, imported);
+	          void this.getFileHandler().fnLoad2(value, inFile.name, type, imported);
 	          return imported;
 	        },
 	        basicSource: inFile.command !== "openin"
@@ -36668,83 +37849,107 @@
 	    }
 	    return name;
 	  }
-	  // eslint-disable-next-line complexity
+	  static normalizeCpcLineEndings(input) {
+	    const normalized = input.replace(/\r\n|\r|\n/g, "\r\n");
+	    return normalized && !normalized.endsWith("\r\n") ? normalized + "\r\n" : normalized;
+	  }
 	  fnDownload() {
-	    const options = this.view.getSelectOptions(ViewID.exportFileSelect), exportTokenized = this.view.getInputChecked(ViewID.exportTokenizedInput), exportDSK = this.view.getInputChecked(ViewID.exportDSKInput), format = this.view.getSelectValue(ViewID.exportDSKFormatSelect), stripEmpty = this.view.getInputChecked(ViewID.exportDSKStripEmptyInput), exportBase64 = this.view.getInputChecked(ViewID.exportBase64Input), editorText = _Controller.exportEditorText, meta = {
-	      typeString: "A",
-	      // ASCII
-	      start: 368,
-	      length: 0,
-	      entry: 0
-	    };
-	    let name = "", data = "";
-	    const fileHandler = this.getFileHandler();
-	    const fnExportBase64 = () => {
-	      meta.encoding = "base64";
-	      const metaString = this.engine.files.joinMeta(meta);
-	      data = metaString + "," + this.host.btoaFn(data);
-	      name += ".b64.txt";
-	    };
+	    void this.fnDownloadAsync().catch((error) => {
+	      this.outputError(error instanceof Error ? error : Error(String(error)), true);
+	    });
+	  }
+	  // eslint-disable-next-line complexity
+	  async fnDownloadAsync() {
+	    const exportOptions = this.view.getExportFileOptions(ViewID.exportFileOptions), exportDSK = this.view.getInputChecked(ViewID.exportDSKInput), format = this.view.getSelectValue(ViewID.exportDSKFormatSelect), stripEmpty = this.view.getInputChecked(ViewID.exportDSKStripEmptyInput), exportBase64 = this.view.getInputChecked(ViewID.exportBase64Input), exportZip = this.view.getInputChecked(ViewID.exportZipInput), editorText = _Controller.exportEditorText, fileHandler = this.getFileHandler();
+	    let dskName = this.view.getInputValue(ViewID.exportDSKNameInput).trim() || "cpcbasic.dsk", zipName = this.view.getInputValue(ViewID.exportZipNameInput).trim() || "cpcbasic.zip";
+	    if (!/\.dsk$/i.test(dskName)) {
+	      dskName += ".dsk";
+	    }
+	    if (!/\.zip$/i.test(zipName)) {
+	      zipName += ".zip";
+	    }
 	    if (exportDSK) {
 	      fileHandler.startDiskImage(format);
 	    }
-	    for (let i = 0; i < options.length; i += 1) {
-	      const item = options[i];
-	      if (item.selected) {
-	        if (item.value === editorText) {
-	          data = this.getInputText();
-	          name = this.fnGetFilename(data);
-	          const eolStr = data.indexOf("\r\n") > 0 ? "\r\n" : "\n";
-	          if (eolStr === "\n") {
-	            data = data.replace(/\n/g, "\r\n");
-	          }
-	          meta.typeString = "A";
+	    const zipWriter = exportZip ? new ZipFileWriter("deflate") : void 0;
+	    for (const option of exportOptions) {
+	      if (!option.selected) {
+	        continue;
+	      }
+	      let name = option.name, data, meta = {
+	        typeString: "A",
+	        start: 368,
+	        length: 0,
+	        entry: 0
+	      };
+	      if (option.name === editorText) {
+	        data = this.getInputText();
+	        name = this.fnGetFilename(data);
+	      } else {
+	        const metaAndData = this.engine.files.splitMeta(this.tryLoadingFromLocalStorage(option.name) || "");
+	        meta = metaAndData.meta;
+	        data = metaAndData.data;
+	      }
+	      if (meta.typeString === "") {
+	        meta.typeString = "A";
+	      }
+	      if (!option.tokenized && (meta.typeString === "T" || meta.typeString === "P")) {
+	        if (meta.typeString === "P") {
+	          data = DiskImage.unOrProtectData(data);
+	        }
+	        data = this.decodeTokenizedBasic(data);
+	        meta.typeString = "A";
+	        meta.start = 368;
+	        meta.length = data.length;
+	        meta.entry = 0;
+	      }
+	      if (meta.typeString === "A") {
+	        data = _Controller.normalizeCpcLineEndings(data);
+	      }
+	      if (option.tokenized && meta.typeString === "A") {
+	        const tokens = this.runtime.encodeTokenizedBasic(data);
+	        if (tokens) {
+	          data = tokens;
+	          meta.typeString = "T";
 	          meta.start = 368;
 	          meta.length = data.length;
 	          meta.entry = 0;
 	        } else {
-	          name = item.value;
-	          data = this.tryLoadingFromLocalStorage(name) || "";
-	          const metaAndData = this.engine.files.splitMeta(data);
-	          Object.assign(meta, metaAndData.meta);
-	          data = metaAndData.data;
+	          UiUtils.console.warn("Controller: Cannot tokenize, keeping ASCII: " + option.name);
 	        }
-	        if (exportTokenized && meta.typeString === "A") {
-	          const tokens = this.runtime.encodeTokenizedBasic(data);
-	          if (tokens) {
-	            data = tokens;
-	            meta.typeString = "T";
-	            meta.start = 368;
-	            meta.length = data.length;
-	            meta.entry = 0;
-	          } else {
-	            UiUtils.console.warn("Controller: Cannot tokenize, keeping ASCII: " + item.value);
-	          }
-	        }
-	        if (exportDSK) {
-	          data = fileHandler.addFileToDiskImage(name, data, meta);
-	          name = name.substring(0, name.indexOf(".") + 1) + "dsk";
-	          meta.length = data.length;
-	          meta.typeString = "X";
+	      }
+	      if (exportDSK) {
+	        fileHandler.addFileToDiskImage(name, data, meta);
+	      } else {
+	        const prepared = fileHandler.prepareAmsdosFile(name, data, meta);
+	        if (zipWriter) {
+	          zipWriter.addFile(name, Utils.string2Uint8Array(prepared));
+	        } else if (exportBase64) {
+	          this.view.fnDownloadBlob(this.host.btoaFn(prepared), name + ".b64.txt");
 	        } else {
-	          data = fileHandler.prepareAmsdosFile(name, data, meta);
-	          if (exportBase64) {
-	            fnExportBase64();
-	          }
-	          if (data) {
-	            this.view.fnDownloadBlob(data, name);
-	          }
+	          this.view.fnDownloadBlob(prepared, name);
 	        }
 	      }
 	    }
 	    if (exportDSK) {
-	      data = fileHandler.getDiskImageData(stripEmpty);
+	      let dskData = fileHandler.getDiskImageData(stripEmpty);
+	      if (zipWriter) {
+	        zipWriter.addFile(dskName, Utils.string2Uint8Array(dskData));
+	      } else if (exportBase64) {
+	        dskData = this.host.btoaFn(dskData);
+	        dskName += ".b64.txt";
+	      }
+	      if (!zipWriter) {
+	        this.view.fnDownloadBlob(dskData, dskName);
+	      }
+	    }
+	    if (zipWriter) {
+	      let zipData = Utils.uint8Array2string(await zipWriter.generate());
 	      if (exportBase64) {
-	        fnExportBase64();
+	        zipData = this.host.btoaFn(zipData);
+	        zipName += ".b64.txt";
 	      }
-	      if (data) {
-	        this.view.fnDownloadBlob(data, name);
-	      }
+	      this.view.fnDownloadBlob(zipData, zipName);
 	    }
 	  }
 	  selectJsError(script, e) {
