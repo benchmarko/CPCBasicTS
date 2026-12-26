@@ -49,7 +49,7 @@ interface StoredFileDecoderOptions {
 	atobFn: (input: string) => string
 	decodeTokenizedBasic: (input: string) => string
 	applySnapshot: (input: string) => string
-	importArchive: (input: string, type: "X" | "Z") => string[]
+	importArchive: (input: string, type: "X" | "Z") => string[] | Promise<string[]>
 	basicSource?: boolean
 }
 
@@ -307,7 +307,9 @@ export class FileHandler {
 		return output;
 	}
 
-	static decodeStoredFile(input: string, options: StoredFileDecoderOptions): FileMetaAndData {
+	static decodeStoredFile(input: string, options: StoredFileDecoderOptions & { importArchive: (input: string, type: "X" | "Z") => string[] }): FileMetaAndData;
+	static decodeStoredFile(input: string, options: StoredFileDecoderOptions & { importArchive: (input: string, type: "X" | "Z") => Promise<string[]> }): Promise<FileMetaAndData>;
+	static decodeStoredFile(input: string, options: StoredFileDecoderOptions): FileMetaAndData | Promise<FileMetaAndData> {
 		const result = FileHandler.splitMeta(input),
 			type = result.meta.typeString;
 		let data = result.data;
@@ -327,7 +329,14 @@ export class FileHandler {
 		} else if (type === "S") {
 			data = options.applySnapshot(data);
 		} else if (type === "X" || type === "Z") {
-			data = "1 ' " + options.importArchive(data, type).join(", ");
+			const imported = options.importArchive(data, type);
+			if (imported instanceof Promise) {
+				return imported.then((names) => ({
+					meta: result.meta,
+					data: "1 ' " + names.join(", ")
+				}));
+			}
+			data = "1 ' " + imported.join(", ");
 		}
 		return { meta: result.meta, data };
 	}

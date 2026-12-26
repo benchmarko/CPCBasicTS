@@ -63,7 +63,7 @@ export interface ProgramFileLoadActions {
 }
 
 export type ProgramLoadContinuationActions = Omit<ProgramLoadActions, "loadFileInMemory"> & {
-	decode: (input: string) => FileMetaAndData
+	decode: (input: string) => FileMetaAndData | Promise<FileMetaAndData>
 	decodeTokenizedBasic: (input: string) => string
 	loadFileInMemory: (input: string, meta?: FileMeta) => void
 	setStartLine: (line: number) => void
@@ -296,35 +296,53 @@ export class ProgramRunner {
 		return startLine;
 	}
 
-	static continueLoad(input: string | null | undefined, file: ProgramLoadFile, actions: ProgramLoadContinuationActions): void {
-		const { decode, decodeTokenizedBasic, loadFileInMemory, setStartLine, startMainLoop, onWarning, onError, ...loadActions } = actions;
-		let data: FileMetaAndData | undefined,
-			putInMemory = false;
-
-		if (input !== null && input !== undefined) {
-			data = decode(input);
-			input = data.data;
+	static continueLoad(input: string | null | undefined, file: ProgramLoadFile, actions: ProgramLoadContinuationActions): void | Promise<void> {
+		const { decode, startMainLoop, onError } = actions;
+		if (input === null || input === undefined) {
+			if (input === null) {
+				if (file.fnFileCallback) {
+					try {
+						file.fnFileCallback(input);
+					} catch (error) {
+						actions.onWarning(error);
+					}
+				}
+				startMainLoop();
+			} else {
+				if (file.fnFileCallback) {
+					try {
+						file.fnFileCallback(input);
+					} catch (error) {
+						actions.onWarning(error);
+					}
+				}
+				onError(`loadFileContinue: File ${file.name}: input undefined!`);
+				actions.vm.vmStop("stop", 60, true);
+				startMainLoop();
+			}
+			return;
 		}
+
+		const decoded = decode(input);
+		if (decoded instanceof Promise) {
+			return decoded.then((data) => {
+				ProgramRunner.finishContinueLoad(data.data, data, file, actions);
+			});
+		}
+		ProgramRunner.finishContinueLoad(decoded.data, decoded, file, actions);
+	}
+
+	private static finishContinueLoad(input: string, data: FileMetaAndData, file: ProgramLoadFile, actions: ProgramLoadContinuationActions): void {
+		const { decodeTokenizedBasic, loadFileInMemory, setStartLine, startMainLoop, onWarning, ...loadActions } = actions;
+		let putInMemory = false;
 		const command = file.command,
-			line = file.line || 0,
-			name = file.name;
+			line = file.line || 0;
 		if (file.fnFileCallback) {
 			try {
 				putInMemory = Boolean(file.fnFileCallback(input, data?.meta));
 			} catch (error) {
 				onWarning(error);
 			}
-		}
-
-		if (input === undefined) {
-			onError("loadFileContinue: File " + name + ": input undefined!");
-			actions.vm.vmStop("stop", 60, true);
-			startMainLoop();
-			return;
-		}
-		if (input === null) {
-			startMainLoop();
-			return;
 		}
 
 		if (data?.meta.typeString === "S" && putInMemory) {

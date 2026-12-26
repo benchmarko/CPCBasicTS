@@ -289,16 +289,16 @@ export class Controller0 implements IRuntimeController {
 		return output.text;
 	}
 
-	private loadFileContinue(input: string | null | undefined) { // eslint-disable-line complexity
+	private loadFileContinue(input: string | null | undefined): void | Promise<void> { // eslint-disable-line complexity
 		const inFile = this.vm.vmGetInFileObject();
-		this.runtime.continueLoad(input, inFile, {
+		return this.runtime.continueLoad(input, inFile, {
 			decode: (storedInput) => FileHandler.decodeStoredFile(storedInput, {
 				atobFn: (value) => this.options.atobFn(value),
 				decodeTokenizedBasic: (value) => this.decodeTokenizedBasic(value),
 				applySnapshot: (value) => this.runtime.applySnapshot(value),
-				importArchive: (value, type) => {
+				importArchive: async (value, type) => {
 					const imported: string[] = [];
-					void this.getFileHandler().fnLoad2(value, inFile.name, type, imported);
+					await this.getFileHandler().fnLoad2(value, inFile.name, type, imported);
 					return imported;
 				},
 				basicSource: inFile.command !== "openin"
@@ -332,7 +332,7 @@ export class Controller0 implements IRuntimeController {
 			}
 			this.core.getModel().setProperty(ModelPropID.example, inFile.memorizedExample);
 			const input = exampleEntry.script;
-			this.runtime.completeExampleLoad(input, exampleEntry.rsx, (loadedInput) => { this.loadFileContinue(loadedInput); });
+			this.runtime.completeExampleLoad(input, exampleEntry.rsx, (loadedInput) => { void this.loadFileContinue(loadedInput); });
 		};
 	}
 
@@ -340,7 +340,7 @@ export class Controller0 implements IRuntimeController {
 		return () => {
 			Utils.console.log("Example", url, "error");
 			this.core.getModel().setProperty(ModelPropID.example, inFile.memorizedExample);
-			this.runtime.failExampleLoad(example, (error, noSelection) => this.outputError(error, noSelection), (input) => { this.loadFileContinue(input); });
+			this.runtime.failExampleLoad(example, (error, noSelection) => this.outputError(error, noSelection), (input) => { void this.loadFileContinue(input); });
 		};
 	}
 
@@ -392,7 +392,7 @@ export class Controller0 implements IRuntimeController {
 				fnExampleError();
 			} else {
 				this.core.getModel().setProperty(ModelPropID.example, example);
-				this.runtime.completeExampleLoad("", undefined, (input) => { this.loadFileContinue(input); }); // empty input?
+				this.runtime.completeExampleLoad("", undefined, (input) => { void this.loadFileContinue(input); }); // empty input?
 			}
 		}
 	}
@@ -416,7 +416,7 @@ export class Controller0 implements IRuntimeController {
 				if (Utils.debug > 0) {
 					Utils.console.debug("fnFileLoad:", inFile.command, inFile.name, "from localStorage");
 				}
-				this.loadFileContinue(input);
+				void this.loadFileContinue(input);
 			},
 			loadExample: () => { this.loadExampleFile(); },
 			onNotOpen: (name) => { Utils.console.error("fnFileLoad:", name, "File not open!"); },
