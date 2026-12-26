@@ -59,8 +59,7 @@ export class ZipFile {
 		return this.options;
 	}
 
-	setOptions(options: Partial<ZipFileOptions>, force = false): void {
-		void force;
+	setOptions(options: Partial<ZipFileOptions>, _force = false): void {
 		if (options.data) {
 			throw new Error("ZipFile: setOptions(data) is not supported; create a new ZipFile");
 		}
@@ -79,13 +78,12 @@ export class ZipFile {
 		return this.view.getUint32(offset, true);
 	}
 
+	// eslint-disable-next-line complexity
 	private readZipDirectory(): ZipDirectoryType {
 		const earliestEocd = Math.max(0, this.data.length - zipConstants.eocdLen - 0xFFFF);
 		let eocdOffset = -1;
 		let entries = 0;
 		let cdfhOffset = 0;
-		let cdSize = 0;
-		let commentLength = 0;
 
 		for (let offset = this.data.length - zipConstants.eocdLen; offset >= earliestEocd; offset -= 1) {
 			if (offset < 0 || this.getUint32(offset) !== zipConstants.eocdSignature) {
@@ -107,16 +105,12 @@ export class ZipFile {
 			eocdOffset = offset;
 			entries = candidateEntries;
 			cdfhOffset = candidateOffset;
-			cdSize = candidateSize;
-			commentLength = candidateCommentLength;
 			break;
 		}
 
 		if (eocdOffset < 0) {
 			throw new Error(`${this.options.zipName}: Zip: End of central directory not found`);
 		}
-		void cdSize;
-		void commentLength;
 
 		const entryTable: ZipDirectoryType = {};
 		let offset = cdfhOffset;
@@ -166,7 +160,7 @@ export class ZipFile {
 			if (localOffset + zipConstants.lfhLen > this.data.length
 				|| this.getUint32(localOffset) !== zipConstants.lfhSignature
 				|| localNameLength < 0 || localExtraLength < 0) {
-				throw new Error(`Zip: Local file header not found at offset ${localOffset}`);
+				throw new Error(`Zip: Local file header not found at offset ${String(localOffset)}`);
 			}
 
 			const dataStart = localOffset + zipConstants.lfhLen + localNameLength + localExtraLength;
@@ -215,7 +209,7 @@ export class ZipFile {
 		if (entry.compressionMethod === 8) {
 			data = await ZipFile.inflateRaw(data);
 		} else if (entry.compressionMethod !== 0) {
-			throw new Error(`Zip: Compression method not supported: ${entry.compressionMethod}`);
+			throw new Error(`Zip: Compression method not supported: ${String(entry.compressionMethod)}`);
 		} else {
 			data = data.slice();
 		}
@@ -235,13 +229,14 @@ export class ZipFile {
 		try {
 			const input = new Uint8Array(data.length);
 			input.set(data);
-			const stream = new Blob([input.buffer as ArrayBuffer]).stream().pipeThrough(
+			const stream = new Blob([input.buffer]).stream().pipeThrough(
 				new DecompressionStream("deflate-raw")
 			);
 			return new Uint8Array(await new Response(stream).arrayBuffer());
 		} catch (error) {
-			void error;
-			throw new Error("Zip: Raw DEFLATE decompression failed");
+			const wrapped = new Error("Zip: Raw DEFLATE decompression failed");
+			(wrapped as Error & { cause: unknown }).cause = error;
+			throw wrapped;
 		}
 	}
 

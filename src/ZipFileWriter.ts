@@ -107,13 +107,14 @@ export class ZipFileWriter {
 		try {
 			const input = new Uint8Array(data.length);
 			input.set(data);
-			const stream = new Blob([input.buffer as ArrayBuffer]).stream().pipeThrough(
+			const stream = new Blob([input.buffer]).stream().pipeThrough(
 				new CompressionStream("deflate-raw")
 			);
 			return new Uint8Array(await new Response(stream).arrayBuffer());
 		} catch (error) {
-			void error;
-			throw new Error("Zip: Raw DEFLATE compression failed");
+			const wrapped = new Error("Zip: Raw DEFLATE compression failed");
+			(wrapped as Error & { cause: unknown }).cause = error;
+			throw wrapped;
 		}
 	}
 

@@ -191,7 +191,7 @@ export class BasicLexer {
 			token = char;
 			char = this.advance();
 		}
-		token += this.advanceWhile(char, BasicLexer.isDigit); // TODO: isDigitOrSpace: numbers may contain spaces!
+		token += this.advanceWhile(char, BasicLexer.isDigit); // NOTE (TODO): isDigitOrSpace: numbers may contain spaces!
 		char = this.getChar();
 		if (char === "." && !startsWithDot) {
 			token += char;

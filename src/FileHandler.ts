@@ -260,6 +260,7 @@ export class FileHandler {
 		return Utils.continuesStringAfterLf(input.charAt(lfPos + 1));
 	}
 
+	// eslint-disable-next-line complexity
 	private static mapAsciiControlsToUnicode(input: string): string {
 		let output = "",
 			inString = false,
@@ -465,7 +466,7 @@ export class FileHandler {
 
 				try { // eslint-disable-line max-depth
 					data = dsk.readFile(dir[fileName]);
-					this.fnLoad2(data, fileName, "", imported); // recursive
+					void this.fnLoad2(data, fileName, "", imported); // recursive
 				} catch (e) {
 					Utils.console.error(e);
 					if (e instanceof Error) { // eslint-disable-line max-depth
@@ -510,7 +511,7 @@ export class FileHandler {
 
 					try {
 						const entry = zip.getZipDirectory()[name2];
-						if ((entry.flag & 1) !== 0 && password === undefined) {
+						if ((entry.flag & 1) !== 0 && password === undefined) { // eslint-disable-line max-depth
 							const promptFn = (globalThis as typeof globalThis & {
 								prompt?: (message?: string) => string | null;
 							}).prompt;

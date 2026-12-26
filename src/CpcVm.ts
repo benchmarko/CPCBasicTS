@@ -1475,7 +1475,7 @@ export class CpcVm implements ICpcVm {
 			this.canvas.changeMode(mode); // change mode and interpretation of bytes
 			this.vmCopyToScreen(addr, addr); // write bytes back to screen memory
 			this.canvas.changeMode(canvasMode); // keep mode
-			// TODO: new content should still be written in old mode but interpreted in new mode
+			// NOTE (TODO): new content should still be written in old mode but interpreted in new mode
 		}
 	}
 

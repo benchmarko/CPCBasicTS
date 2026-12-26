@@ -25,7 +25,9 @@ export class FileSelect {
 	private file?: File; // current file
 
 	constructor(options: FileSelectOptions) {
-		this.fnOnLoadHandler = this.fnOnLoad.bind(this);
+		this.fnOnLoadHandler = (event) => {
+			void this.fnOnLoad(event);
+		};
 		this.fnOnErrorHandler = this.fnOnError.bind(this);
 		this.fnOnFileSelectHandler = this.fnOnFileSelect.bind(this);
 

@@ -667,7 +667,7 @@ export class Controller implements IController {
 				applySnapshot: (value) => this.runtime.applySnapshot(value),
 				importArchive: (value, type) => {
 					const imported: string[] = [];
-					this.getFileHandler().fnLoad2(value, inFile.name, type, imported);
+					void this.getFileHandler().fnLoad2(value, inFile.name, type, imported);
 					return imported;
 				},
 				basicSource: inFile.command !== "openin"
@@ -1024,6 +1024,7 @@ export class Controller implements IController {
 			this.outputError(error instanceof Error ? error : Error(String(error)), true);
 		});
 	}
+	// eslint-disable-next-line complexity
 	private async fnDownloadAsync(): Promise<void> {
 		const exportOptions = this.view.getExportFileOptions(ViewID.exportFileOptions),
 			exportDSK = this.view.getInputChecked(ViewID.exportDSKInput),
@@ -1053,7 +1054,7 @@ export class Controller implements IController {
 				continue;
 			}
 			let name = option.name,
-				data = "",
+				data: string,
 				meta: FileMeta = {
 					typeString: "A",
 					start: 0x170,

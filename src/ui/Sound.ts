@@ -234,7 +234,7 @@ export class Sound {
 					if (register === 0) {
 						time += volTime;
 					} else {
-						// TODO: other registers
+						// NOTE (TODO): other registers
 					}
 				}
 			}
@@ -292,7 +292,7 @@ export class Sound {
 						fVolume = 0;
 						gain.linearRampToValueAtTime(fVolume, fTime + time / i100ms2sec); // or: exponentialRampToValueAtTime?
 					} else {
-						// TODO: other registers
+						// NOTE: other registers
 					}
 				}
 			}
@@ -341,7 +341,7 @@ export class Sound {
 					const fFrequency = (period >= 3) ? 62500 / period : 0;
 
 					frequency.setValueAtTime(fFrequency, fTime + time / i100ms2sec);
-					// TODO
+					// NOTE
 					time += toneTime;
 					// frequency.linearRampToValueAtTime(fXXX, fTime + time / i100ms2sec); // or: exponentialRampToValueAtTime?
 				}
