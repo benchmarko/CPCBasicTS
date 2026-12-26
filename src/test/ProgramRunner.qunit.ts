@@ -313,7 +313,7 @@ QUnit.module("ProgramRunner", function () {
 				onWarning: () => { host.events.push("warning"); },
 				onError: () => { host.events.push("error"); }
 			};
-		ProgramRunner.continueLoad("stored", {
+		void ProgramRunner.continueLoad("stored", {
 			name: "demo.bas",
 			command: "load",
 			line: 12,
@@ -334,7 +334,7 @@ QUnit.module("ProgramRunner", function () {
 				onWarning: () => undefined,
 				onError: () => undefined
 			};
-		ProgramRunner.continueLoad("stored", {
+		void ProgramRunner.continueLoad("stored", {
 			name: "machine.bin",
 			command: "run",
 			line: 0,
@@ -358,11 +358,11 @@ QUnit.module("ProgramRunner", function () {
 				onError: (message: string) => { missingEvents.push("error:" + message); }
 			},
 			file = { name: "missing.bas", command: "load", line: 0, fnFileCallback: () => { throw new Error("callback failed"); } };
-		ProgramRunner.continueLoad(undefined, file, missingActions);
+		void ProgramRunner.continueLoad(undefined, file, missingActions);
 		assert.deepEqual(missingEvents, ["warning", "error:loadFileContinue: File missing.bas: input undefined!", "stop:stop:60:true", "loop"]);
 
 		const nullEvents: string[] = [];
-		ProgramRunner.continueLoad(null, { name: "", command: "openin", line: 0 }, {
+		void ProgramRunner.continueLoad(null, { name: "", command: "openin", line: 0 }, {
 			...missingActions,
 			onWarning: () => undefined,
 			onError: () => undefined,
@@ -384,7 +384,7 @@ QUnit.module("ProgramRunner", function () {
 				onWarning: () => undefined,
 				onError: () => undefined
 			};
-		ProgramRunner.continueLoad("snapshot", {
+		void ProgramRunner.continueLoad("snapshot", {
 			name: "snapshot.sna",
 			command: "run",
 			line: 20,

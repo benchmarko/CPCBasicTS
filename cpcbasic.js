@@ -2287,7 +2287,14 @@
 	    } else if (type === "S") {
 	      data = options.applySnapshot(data);
 	    } else if (type === "X" || type === "Z") {
-	      data = "1 ' " + options.importArchive(data, type).join(", ");
+	      const imported = options.importArchive(data, type);
+	      if (imported instanceof Promise) {
+	        return imported.then((names) => ({
+	          meta: result.meta,
+	          data: "1 ' " + names.join(", ")
+	        }));
+	      }
+	      data = "1 ' " + imported.join(", ");
 	    }
 	    return { meta: result.meta, data };
 	  }
@@ -12007,29 +12014,49 @@
 	    return startLine;
 	  }
 	  static continueLoad(input, file, actions) {
-	    const { decode, decodeTokenizedBasic, loadFileInMemory, setStartLine, startMainLoop, onWarning, onError, ...loadActions } = actions;
-	    let data, putInMemory = false;
-	    if (input !== null && input !== void 0) {
-	      data = decode(input);
-	      input = data.data;
+	    const { decode, startMainLoop, onError } = actions;
+	    if (input === null || input === void 0) {
+	      if (input === null) {
+	        if (file.fnFileCallback) {
+	          try {
+	            file.fnFileCallback(input);
+	          } catch (error) {
+	            actions.onWarning(error);
+	          }
+	        }
+	        startMainLoop();
+	      } else {
+	        if (file.fnFileCallback) {
+	          try {
+	            file.fnFileCallback(input);
+	          } catch (error) {
+	            actions.onWarning(error);
+	          }
+	        }
+	        onError(`loadFileContinue: File ${file.name}: input undefined!`);
+	        actions.vm.vmStop("stop", 60, true);
+	        startMainLoop();
+	      }
+	      return;
 	    }
-	    const command = file.command, line = file.line || 0, name = file.name;
+	    const decoded = decode(input);
+	    if (decoded instanceof Promise) {
+	      return decoded.then((data) => {
+	        ProgramRunner.finishContinueLoad(data.data, data, file, actions);
+	      });
+	    }
+	    ProgramRunner.finishContinueLoad(decoded.data, decoded, file, actions);
+	  }
+	  static finishContinueLoad(input, data, file, actions) {
+	    const { decodeTokenizedBasic, loadFileInMemory, setStartLine, startMainLoop, onWarning, ...loadActions } = actions;
+	    let putInMemory = false;
+	    const command = file.command, line = file.line || 0;
 	    if (file.fnFileCallback) {
 	      try {
 	        putInMemory = Boolean(file.fnFileCallback(input, data?.meta));
 	      } catch (error) {
 	        onWarning(error);
 	      }
-	    }
-	    if (input === void 0) {
-	      onError("loadFileContinue: File " + name + ": input undefined!");
-	      actions.vm.vmStop("stop", 60, true);
-	      startMainLoop();
-	      return;
-	    }
-	    if (input === null) {
-	      startMainLoop();
-	      return;
 	    }
 	    if (data?.meta.typeString === "S" && putInMemory) {
 	      input = decodeTokenizedBasic(input.substring(368));
@@ -12818,7 +12845,7 @@
 	    return snapshot.applyToVm(this.vm);
 	  }
 	  continueLoad(input, file, actions) {
-	    ProgramRunner.continueLoad(input, file, {
+	    return ProgramRunner.continueLoad(input, file, {
 	      ...actions,
 	      vm: this.vm,
 	      setStartLine: (line) => {
@@ -13454,14 +13481,14 @@
 	  }
 	  loadFileContinue(input) {
 	    const inFile = this.vm.vmGetInFileObject();
-	    this.runtime.continueLoad(input, inFile, {
+	    return this.runtime.continueLoad(input, inFile, {
 	      decode: (storedInput) => FileHandler.decodeStoredFile(storedInput, {
 	        atobFn: (value) => this.options.atobFn(value),
 	        decodeTokenizedBasic: (value) => this.decodeTokenizedBasic(value),
 	        applySnapshot: (value) => this.runtime.applySnapshot(value),
-	        importArchive: (value, type) => {
+	        importArchive: async (value, type) => {
 	          const imported = [];
-	          void this.getFileHandler().fnLoad2(value, inFile.name, type, imported);
+	          await this.getFileHandler().fnLoad2(value, inFile.name, type, imported);
 	          return imported;
 	        },
 	        basicSource: inFile.command !== "openin"
@@ -13516,7 +13543,7 @@
 	      this.core.getModel().setProperty(ModelPropID.example, inFile.memorizedExample);
 	      const input = exampleEntry.script;
 	      this.runtime.completeExampleLoad(input, exampleEntry.rsx, (loadedInput) => {
-	        this.loadFileContinue(loadedInput);
+	        void this.loadFileContinue(loadedInput);
 	      });
 	    };
 	  }
@@ -13525,7 +13552,7 @@
 	      Utils.console.log("Example", url, "error");
 	      this.core.getModel().setProperty(ModelPropID.example, inFile.memorizedExample);
 	      this.runtime.failExampleLoad(example, (error, noSelection) => this.outputError(error, noSelection), (input) => {
-	        this.loadFileContinue(input);
+	        void this.loadFileContinue(input);
 	      });
 	    };
 	  }
@@ -13564,7 +13591,7 @@
 	      } else {
 	        this.core.getModel().setProperty(ModelPropID.example, example);
 	        this.runtime.completeExampleLoad("", void 0, (input) => {
-	          this.loadFileContinue(input);
+	          void this.loadFileContinue(input);
 	        });
 	      }
 	    }
@@ -13588,7 +13615,7 @@
 	        if (Utils.debug > 0) {
 	          Utils.console.debug("fnFileLoad:", inFile.command, inFile.name, "from localStorage");
 	        }
-	        this.loadFileContinue(input);
+	        void this.loadFileContinue(input);
 	      },
 	      loadExample: () => {
 	        this.loadExampleFile();

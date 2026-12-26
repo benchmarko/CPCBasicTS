@@ -275,8 +275,8 @@ export class Runtime {
 		return snapshot.applyToVm(this.vm);
 	}
 
-	continueLoad(input: string | null | undefined, file: ProgramLoadFile, actions: RuntimeLoadContinuationActions): void {
-		ProgramRunner.continueLoad(input, file, {
+	continueLoad(input: string | null | undefined, file: ProgramLoadFile, actions: RuntimeLoadContinuationActions): void | Promise<void> {
+		return ProgramRunner.continueLoad(input, file, {
 			...actions,
 			vm: this.vm,
 			setStartLine: (line) => { this.vm.vmSetStartLine(line); },
