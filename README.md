@@ -384,6 +384,10 @@ The [test overview](https://benchmarko.github.io/CPCBasicTS/test/index.html) lin
 
 - [Disassembly of Locomotive BASIC v1.1](http://cpctech.cpc-live.com/docs/basic.asm) - If you do not have the ROM listing at hand
 
+- [Amstrad-CPC-BASIC-Source](https://github.com/Bread80/Amstrad-CPC-BASIC-Source)
+
+[CPC6128-Firmware-Source](https://github.com/Bread80/CPC6128-Firmware-Source)
+
 - [The story of Amstrad’s amazing CPC 464](https://www.theregister.co.uk/2014/02/12/archaeologic_amstrad_cpc_464/)
 
 - [CPCemu](http://www.cpc-emu.org/) - CPC Emulator, since version 2.0 with very accurate emulation

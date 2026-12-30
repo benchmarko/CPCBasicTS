@@ -30,6 +30,20 @@ cpcBasic.addIndex("./examples", {
 			"meta": "D"
 		},
 		{
+			"key": "test/testscn",
+			"title": "Test Sucomp SCN"
+		},
+		{
+			"key": "test/testscn.rsx",
+			"title": "Sucomp SUUNPACK RSX: JS module",
+			"meta": "D"
+		},
+		{
+			"key": "test/testscn1.scn",
+			"title": "Sucomp Compressed SCN data",
+			"meta": "D"
+		},
+		{
 			"key": "test/testov",
 			"title": "Test Overscan"
 		},
