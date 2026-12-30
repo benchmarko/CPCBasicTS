@@ -11,6 +11,15 @@ import { TestUiUtils } from "./TestUiUtils";
 
 QUnit.dump.maxDepth = 10;
 
+async function assertZipRejects(assert: Assert, promise: Promise<unknown>, pattern: RegExp, message: string): Promise<void> {
+	try {
+		await promise;
+		assert.ok(false, message);
+	} catch (error) {
+		assert.ok(pattern.test(String(error)), message);
+	}
+}
+
 QUnit.module("ZipFile: Tests", function (hooks) {
 	// examples store.zip and deflate.zip taken from https://github.com/bower/decompress-zip/tree/master/test/assets/file-mode-pack
 	// deflate example created by: Controller.exportAsBase64("deflate.zip.xxx")
@@ -97,6 +106,75 @@ QUnit.module("ZipFile: Tests", function (hooks) {
 			zipName: "encrypted.zip"
 		});
 		assert.strictEqual(await zip.readData("test.txt", "password"), "CPCBasic");
+
+		await assertZipRejects(assert, zip.readData("test.txt"), /Password required/, "encrypted entry requires a password");
+		await assertZipRejects(assert, zip.readData("test.txt", "wrong"), /password did not match/i, "wrong password is rejected");
+	});
+
+	for (const mode of ["store", "deflate"] as const) {
+		QUnit.test(`round trip ${mode} with UTF-8 name and slice`, async function (assert) {
+			const filename = "folder/café.txt";
+			const original = new TextEncoder().encode("ZIP reader payload ".repeat(30));
+			const archive = await new ZipFileWriter(mode)
+				.addFile(filename, original)
+				.generate();
+			const backing = new Uint8Array(archive.length + 12);
+			backing.set(archive, 5);
+			const zipData = backing.subarray(5, 5 + archive.length);
+			const zip = new ZipFile({
+				data: zipData,
+				zipName: "round-trip.zip"
+			});
+			const directory = zip.getZipDirectory();
+
+			assert.ok(ZipFile.isProbablyZipFile(zipData), "recognizes a ZIP archive");
+			assert.deepEqual(Object.keys(directory), [filename], "lists UTF-8 entry");
+			assert.strictEqual(directory[filename].compressionMethod, mode === "deflate" ? 8 : 0, "uses requested compression");
+			assert.strictEqual(directory[filename].isDirectory, false, "entry is a file");
+			assert.deepEqual(await zip.readBinaryData(filename), original, "returns original bytes");
+		});
+	}
+
+	QUnit.test("empty ZIP and missing entry", async function (assert) {
+		const archive = await new ZipFileWriter().generate();
+		const zip = new ZipFile({
+			data: archive,
+			zipName: "empty.zip"
+		});
+
+		assert.deepEqual(zip.getZipDirectory(), {}, "empty archive has no entries");
+		assert.notOk(ZipFile.isProbablyZipFile(new Uint8Array()), "empty data is not a ZIP archive");
+		await assertZipRejects(assert, zip.readData("missing.txt"), /File does not exist/, "missing entry is rejected");
+	});
+
+	QUnit.test("CRC mismatch is rejected", async function (assert) {
+		const original = new TextEncoder().encode("original");
+		const archive = await new ZipFileWriter("store")
+			.addFile("corrupt.txt", original)
+			.generate();
+		const corrupted = archive.slice();
+		const view = new DataView(corrupted.buffer);
+		const cdfhOffset = view.getUint32(corrupted.length - 22 + 16, true);
+		const localOffset = view.getUint32(cdfhOffset + 42, true);
+		const nameLength = view.getUint16(localOffset + 26, true);
+		const extraLength = view.getUint16(localOffset + 28, true);
+		corrupted[localOffset + 30 + nameLength + extraLength] ^= 1;
+
+		const zip = new ZipFile({
+			data: corrupted,
+			zipName: "corrupt.zip"
+		});
+		await assertZipRejects(assert, zip.readData("corrupt.txt"), /CRC-32 mismatch/, "corrupted payload is rejected");
+	});
+
+	QUnit.test("duplicate writer filenames are rejected", function (assert) {
+		const writer = new ZipFileWriter();
+		writer.addFile("same.txt", new Uint8Array());
+		assert.throws(
+			() => writer.addFile("same.txt", new Uint8Array()),
+			/Duplicate file name/,
+			"duplicate names are rejected"
+		);
 	});
 });
 

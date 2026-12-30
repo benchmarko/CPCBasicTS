@@ -37258,13 +37258,29 @@
 	      const name = _View.getDocument().createElement("span");
 	      name.textContent = option.name;
 	      nameCell.append(selected, name);
-	      const tokenizedCell = _View.getDocument().createElement("td");
-	      const tokenized = _View.getDocument().createElement("input");
-	      tokenized.type = "checkbox";
-	      tokenized.className = "exportTokenized";
-	      tokenized.checked = option.tokenized;
-	      tokenizedCell.append(tokenized);
-	      row.append(nameCell, tokenizedCell);
+	      const typeCell = _View.getDocument().createElement("td");
+	      const typeSelect = _View.getDocument().createElement("select");
+	      typeSelect.className = "exportType";
+	      const exportTypes = {
+	        A: { short: "ASC", title: "A - ASCII" },
+	        T: { short: "TOK", title: "T - Tokenized BASIC" },
+	        P: { short: "PRT", title: "P - Protected BASIC" },
+	        B: { short: "BIN", title: "B - Binary" },
+	        G: { short: "GEN", title: "G - GENA3 assembly" },
+	        S: { short: "SNA", title: "S - Snapshot" },
+	        X: { short: "DSK", title: "X - DSK" },
+	        Z: { short: "ZIP", title: "Z - ZIP" }
+	      };
+	      for (const [typeString, description] of Object.entries(exportTypes)) {
+	        const typeOption = _View.getDocument().createElement("option");
+	        typeOption.value = typeString;
+	        typeOption.text = description.short;
+	        typeOption.title = description.title;
+	        typeOption.selected = typeString === option.typeString;
+	        typeSelect.append(typeOption);
+	      }
+	      typeCell.append(typeSelect);
+	      row.append(nameCell, typeCell);
 	      body.append(row);
 	    }
 	    return this;
@@ -37272,11 +37288,11 @@
 	  getExportFileOptions(id) {
 	    const element = _View.getElementByIdAs(id), rows = element.querySelectorAll("tbody tr");
 	    return Array.from(rows).map((row) => {
-	      const selected = row.querySelector("input.exportSelected"), tokenized = row.querySelector("input.exportTokenized");
+	      const selected = row.querySelector("input.exportSelected"), typeSelect = row.querySelector("select.exportType");
 	      return {
 	        name: row.dataset.file || "",
 	        selected: selected?.checked || false,
-	        tokenized: tokenized?.checked || false
+	        typeString: typeSelect?.value || "A"
 	      };
 	    });
 	  }
@@ -53462,18 +53478,30 @@
 	    dirList.unshift(editorText);
 	    for (let i = 0; i < dirList.length; i += 1) {
 	      const key = dirList[i], title = key;
-	      let tokenized = key === editorText;
+	      let typeString = key === editorText ? "T" : "A";
 	      if (key !== editorText) {
 	        const stored = this.tryLoadingFromLocalStorage(key);
 	        if (stored) {
-	          const metaAndData = this.engine.files.splitMeta(stored), meta = metaAndData.meta, looksLikeBasicName = /\.(?:bas|basic)$/i.test(key), looksLikeBasicData = /^\s*\d+\s+\S+/m.test(metaAndData.data);
-	          tokenized = meta.typeString === "T" || meta.typeString === "P" || (meta.typeString === "A" || meta.typeString === "") && (looksLikeBasicName || looksLikeBasicData);
+	          const metaAndData = this.engine.files.splitMeta(stored), meta = metaAndData.meta, looksLikeBasicData = /^\s*\d+\s+\S+/m.test(metaAndData.data);
+	          if (["A", "T", "P", "B", "G", "S", "X", "Z"].includes(meta.typeString)) {
+	            typeString = meta.typeString;
+	          } else if (/\.(?:dsk)$/i.test(key)) {
+	            typeString = "X";
+	          } else if (/\.(?:bin|scr)$/i.test(key)) {
+	            typeString = "B";
+	          } else if (/\.(?:zip)$/i.test(key)) {
+	            typeString = "Z";
+	          } else if (/\.(?:bas|basic)$/i.test(key) || looksLikeBasicData) {
+	            typeString = "T";
+	          } else if (/\.(?:asc|txt)$/i.test(key)) {
+	            typeString = "A";
+	          }
 	        }
 	      }
 	      exportOptions.push({
 	        name: key,
 	        selected: title === editorText,
-	        tokenized
+	        typeString
 	      });
 	    }
 	    this.view.setExportFileOptions(ViewID.exportFileOptions, exportOptions);
@@ -54065,34 +54093,50 @@
 	        meta = metaAndData.meta;
 	        data = metaAndData.data;
 	      }
-	      if (meta.typeString === "") {
-	        meta.typeString = "A";
+	      if (meta.encoding === "base64") {
+	        data = this.host.atobFn(data);
+	        meta.encoding = void 0;
 	      }
-	      if (!option.tokenized && (meta.typeString === "T" || meta.typeString === "P")) {
-	        if (meta.typeString === "P") {
-	          data = DiskImage.unOrProtectData(data);
+	      const sourceType = meta.typeString || "A";
+	      let targetType = option.typeString;
+	      if (!["A", "T", "P", "B", "G", "S", "X", "Z"].includes(targetType)) {
+	        targetType = sourceType;
+	      }
+	      const basicSourceTypes = ["A", "T", "P"];
+	      if (basicSourceTypes.includes(sourceType) && targetType === "A") {
+	        if (sourceType === "P") {
+	          data = this.decodeTokenizedBasic(DiskImage.unOrProtectData(data));
+	        } else if (sourceType === "T") {
+	          data = this.decodeTokenizedBasic(data);
 	        }
-	        data = this.decodeTokenizedBasic(data);
-	        meta.typeString = "A";
-	        meta.start = 368;
-	        meta.length = data.length;
-	        meta.entry = 0;
-	      }
-	      if (meta.typeString === "A") {
 	        data = _Controller.normalizeCpcLineEndings(data);
-	      }
-	      if (option.tokenized && meta.typeString === "A") {
-	        const tokens = this.runtime.encodeTokenizedBasic(data);
-	        if (tokens) {
-	          data = tokens;
-	          meta.typeString = "T";
-	          meta.start = 368;
-	          meta.length = data.length;
-	          meta.entry = 0;
+	      } else if (basicSourceTypes.includes(sourceType) && (targetType === "T" || targetType === "P")) {
+	        let basicSource;
+	        if (sourceType === "P") {
+	          basicSource = this.decodeTokenizedBasic(DiskImage.unOrProtectData(data));
+	        } else if (sourceType === "T") {
+	          basicSource = this.decodeTokenizedBasic(data);
 	        } else {
-	          UiUtils.console.warn("Controller: Cannot tokenize, keeping ASCII: " + option.name);
+	          basicSource = _Controller.normalizeCpcLineEndings(data);
 	        }
+	        if (targetType === "T" && sourceType === "T") ; else if (targetType === "P" && sourceType === "P") ; else {
+	          const tokens = this.runtime.encodeTokenizedBasic(basicSource);
+	          if (tokens) {
+	            data = targetType === "P" ? DiskImage.unOrProtectData(tokens) : tokens;
+	          } else {
+	            targetType = "A";
+	            data = basicSource;
+	            UiUtils.console.warn("Controller: Cannot convert BASIC file type, keeping ASCII: " + option.name);
+	          }
+	        }
+	      } else if (targetType === "T" || targetType === "P") {
+	        UiUtils.console.warn("Controller: Cannot convert non-BASIC file to " + targetType + ": " + option.name);
+	        targetType = sourceType;
 	      }
+	      meta.typeString = targetType;
+	      meta.start = targetType === "T" || targetType === "P" ? 368 : meta.start || 0;
+	      meta.length = data.length;
+	      meta.entry = 0;
 	      if (exportDSK) {
 	        fileHandler.addFileToDiskImage(name, data, meta);
 	      } else {
@@ -68506,6 +68550,14 @@
 	});
 
 	QUnit.dump.maxDepth = 10;
+	async function assertZipRejects(assert, promise, pattern, message) {
+	  try {
+	    await promise;
+	    assert.ok(false, message);
+	  } catch (error) {
+	    assert.ok(pattern.test(String(error)), message);
+	  }
+	}
 	QUnit.module("ZipFile: Tests", function(hooks) {
 	  const allTests = {
 	    store: {
@@ -68573,6 +68625,63 @@
 	      zipName: "encrypted.zip"
 	    });
 	    assert.strictEqual(await zip.readData("test.txt", "password"), "CPCBasic");
+	    await assertZipRejects(assert, zip.readData("test.txt"), /Password required/, "encrypted entry requires a password");
+	    await assertZipRejects(assert, zip.readData("test.txt", "wrong"), /password did not match/i, "wrong password is rejected");
+	  });
+	  for (const mode of ["store", "deflate"]) {
+	    QUnit.test(`round trip ${mode} with UTF-8 name and slice`, async function(assert) {
+	      const filename = "folder/caf\xE9.txt";
+	      const original = new TextEncoder().encode("ZIP reader payload ".repeat(30));
+	      const archive = await new ZipFileWriter(mode).addFile(filename, original).generate();
+	      const backing = new Uint8Array(archive.length + 12);
+	      backing.set(archive, 5);
+	      const zipData = backing.subarray(5, 5 + archive.length);
+	      const zip = new ZipFile({
+	        data: zipData,
+	        zipName: "round-trip.zip"
+	      });
+	      const directory = zip.getZipDirectory();
+	      assert.ok(ZipFile.isProbablyZipFile(zipData), "recognizes a ZIP archive");
+	      assert.deepEqual(Object.keys(directory), [filename], "lists UTF-8 entry");
+	      assert.strictEqual(directory[filename].compressionMethod, mode === "deflate" ? 8 : 0, "uses requested compression");
+	      assert.strictEqual(directory[filename].isDirectory, false, "entry is a file");
+	      assert.deepEqual(await zip.readBinaryData(filename), original, "returns original bytes");
+	    });
+	  }
+	  QUnit.test("empty ZIP and missing entry", async function(assert) {
+	    const archive = await new ZipFileWriter().generate();
+	    const zip = new ZipFile({
+	      data: archive,
+	      zipName: "empty.zip"
+	    });
+	    assert.deepEqual(zip.getZipDirectory(), {}, "empty archive has no entries");
+	    assert.notOk(ZipFile.isProbablyZipFile(new Uint8Array()), "empty data is not a ZIP archive");
+	    await assertZipRejects(assert, zip.readData("missing.txt"), /File does not exist/, "missing entry is rejected");
+	  });
+	  QUnit.test("CRC mismatch is rejected", async function(assert) {
+	    const original = new TextEncoder().encode("original");
+	    const archive = await new ZipFileWriter("store").addFile("corrupt.txt", original).generate();
+	    const corrupted = archive.slice();
+	    const view = new DataView(corrupted.buffer);
+	    const cdfhOffset = view.getUint32(corrupted.length - 22 + 16, true);
+	    const localOffset = view.getUint32(cdfhOffset + 42, true);
+	    const nameLength = view.getUint16(localOffset + 26, true);
+	    const extraLength = view.getUint16(localOffset + 28, true);
+	    corrupted[localOffset + 30 + nameLength + extraLength] ^= 1;
+	    const zip = new ZipFile({
+	      data: corrupted,
+	      zipName: "corrupt.zip"
+	    });
+	    await assertZipRejects(assert, zip.readData("corrupt.txt"), /CRC-32 mismatch/, "corrupted payload is rejected");
+	  });
+	  QUnit.test("duplicate writer filenames are rejected", function(assert) {
+	    const writer = new ZipFileWriter();
+	    writer.addFile("same.txt", new Uint8Array());
+	    assert.throws(
+	      () => writer.addFile("same.txt", new Uint8Array()),
+	      /Duplicate file name/,
+	      "duplicate names are rejected"
+	    );
 	  });
 	});
 
