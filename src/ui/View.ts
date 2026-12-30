@@ -26,7 +26,7 @@ export interface AreaInputElement {
 export interface ExportFileOption {
 	name: string,
 	selected: boolean,
-	tokenized: boolean
+	typeString: string
 }
 
 export type PointerEventNamesType = Record<"down"|"move"|"up"|"cancel"|"out"|"type", string>;
@@ -260,13 +260,29 @@ export class View {
 			name.textContent = option.name;
 			nameCell.append(selected, name);
 
-			const tokenizedCell = View.getDocument().createElement("td");
-			const tokenized = View.getDocument().createElement("input");
-			tokenized.type = "checkbox";
-			tokenized.className = "exportTokenized";
-			tokenized.checked = option.tokenized;
-			tokenizedCell.append(tokenized);
-			row.append(nameCell, tokenizedCell);
+			const typeCell = View.getDocument().createElement("td");
+			const typeSelect = View.getDocument().createElement("select");
+			typeSelect.className = "exportType";
+			const exportTypes: Record<string, { short: string, title: string }> = {
+				A: { short: "ASC", title: "A - ASCII" },
+				T: { short: "TOK", title: "T - Tokenized BASIC" },
+				P: { short: "PRT", title: "P - Protected BASIC" },
+				B: { short: "BIN", title: "B - Binary" },
+				G: { short: "GEN", title: "G - GENA3 assembly" },
+				S: { short: "SNA", title: "S - Snapshot" },
+				X: { short: "DSK", title: "X - DSK" },
+				Z: { short: "ZIP", title: "Z - ZIP" }
+			};
+			for (const [typeString, description] of Object.entries(exportTypes)) {
+				const typeOption = View.getDocument().createElement("option");
+				typeOption.value = typeString;
+				typeOption.text = description.short;
+				typeOption.title = description.title;
+				typeOption.selected = typeString === option.typeString;
+				typeSelect.append(typeOption);
+			}
+			typeCell.append(typeSelect);
+			row.append(nameCell, typeCell);
 			body.append(row);
 		}
 		return this;
@@ -277,11 +293,11 @@ export class View {
 			rows = element.querySelectorAll<HTMLTableRowElement>("tbody tr");
 		return Array.from(rows).map((row) => {
 			const selected = row.querySelector<HTMLInputElement>("input.exportSelected"),
-				tokenized = row.querySelector<HTMLInputElement>("input.exportTokenized");
+				typeSelect = row.querySelector<HTMLSelectElement>("select.exportType");
 			return {
 				name: row.dataset.file || "",
 				selected: selected?.checked || false,
-				tokenized: tokenized?.checked || false
+				typeString: typeSelect?.value || "A"
 			};
 		});
 	}

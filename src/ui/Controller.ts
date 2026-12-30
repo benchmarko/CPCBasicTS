@@ -390,30 +390,40 @@ export class Controller implements IController {
 	setExportSelectOptions(): void {
 		const dirList = this.fnGetStorageDirectoryEntries(),
 			editorText = Controller.exportEditorText,
-			exportOptions: { name: string, selected: boolean, tokenized: boolean }[] = [];
+			exportOptions: { name: string, selected: boolean, typeString: string }[] = [];
 
 		dirList.sort(); // we sort keys without editorText
 		dirList.unshift(editorText);
 		for (let i = 0; i < dirList.length; i += 1) {
 			const key = dirList[i],
 				title = key;
-			let tokenized = key === editorText;
+			let typeString = key === editorText ? "T" : "A";
 			if (key !== editorText) {
 				const stored = this.tryLoadingFromLocalStorage(key);
 				if (stored) {
 					const metaAndData = this.engine.files.splitMeta(stored),
 						meta = metaAndData.meta,
-						looksLikeBasicName = /\.(?:bas|basic)$/i.test(key),
 						looksLikeBasicData = /^\s*\d+\s+\S+/m.test(metaAndData.data);
 
-					tokenized = meta.typeString === "T" || meta.typeString === "P"
-						|| ((meta.typeString === "A" || meta.typeString === "") && (looksLikeBasicName || looksLikeBasicData));
+					if (["A", "T", "P", "B", "G", "S", "X", "Z"].includes(meta.typeString)) {
+						typeString = meta.typeString;
+					} else if (/\.(?:dsk)$/i.test(key)) {
+						typeString = "X";
+					} else if (/\.(?:bin|scr)$/i.test(key)) {
+						typeString = "B";
+					} else if (/\.(?:zip)$/i.test(key)) {
+						typeString = "Z";
+					} else if (/\.(?:bas|basic)$/i.test(key) || looksLikeBasicData) {
+						typeString = "T";
+					} else if (/\.(?:asc|txt)$/i.test(key)) {
+						typeString = "A";
+					}
 				}
 			}
 			exportOptions.push({
 				name: key,
 				selected: title === editorText,
-				tokenized
+				typeString
 			});
 		}
 		// sort already done
@@ -1071,34 +1081,57 @@ export class Controller implements IController {
 				data = metaAndData.data;
 			}
 
-			if (meta.typeString === "") {
-				meta.typeString = "A";
+			if (meta.encoding === "base64") {
+				data = this.host.atobFn(data);
+				meta.encoding = undefined;
 			}
-			if (!option.tokenized && (meta.typeString === "T" || meta.typeString === "P")) {
-				if (meta.typeString === "P") {
-					data = DiskImage.unOrProtectData(data);
+			const sourceType = meta.typeString || "A";
+			let targetType = option.typeString;
+			if (!["A", "T", "P", "B", "G", "S", "X", "Z"].includes(targetType)) {
+				targetType = sourceType || "A";
+			}
+
+			const basicSourceTypes = ["A", "T", "P"];
+			if (basicSourceTypes.includes(sourceType) && targetType === "A") {
+				if (sourceType === "P") {
+					data = this.decodeTokenizedBasic(DiskImage.unOrProtectData(data));
+				} else if (sourceType === "T") {
+					data = this.decodeTokenizedBasic(data);
 				}
-				data = this.decodeTokenizedBasic(data);
-				meta.typeString = "A";
-				meta.start = 0x170;
-				meta.length = data.length;
-				meta.entry = 0;
-			}
-			if (meta.typeString === "A") {
 				data = Controller.normalizeCpcLineEndings(data);
-			}
-			if (option.tokenized && meta.typeString === "A") {
-				const tokens = this.runtime.encodeTokenizedBasic(data);
-				if (tokens) {
-					data = tokens;
-					meta.typeString = "T";
-					meta.start = 0x170;
-					meta.length = data.length;
-					meta.entry = 0;
+			} else if (basicSourceTypes.includes(sourceType) && (targetType === "T" || targetType === "P")) {
+				let basicSource: string;
+				if (sourceType === "P") {
+					basicSource = this.decodeTokenizedBasic(DiskImage.unOrProtectData(data));
+				} else if (sourceType === "T") {
+					basicSource = this.decodeTokenizedBasic(data);
 				} else {
-					UiUtils.console.warn("Controller: Cannot tokenize, keeping ASCII: " + option.name);
+					basicSource = Controller.normalizeCpcLineEndings(data);
 				}
+
+				if (targetType === "T" && sourceType === "T") {
+					// Keep existing tokenized bytes.
+				} else if (targetType === "P" && sourceType === "P") {
+					// Keep existing protected bytes.
+				} else {
+					const tokens = this.runtime.encodeTokenizedBasic(basicSource);
+					if (tokens) {
+						data = targetType === "P" ? DiskImage.unOrProtectData(tokens) : tokens;
+					} else {
+						targetType = "A";
+						data = basicSource;
+						UiUtils.console.warn("Controller: Cannot convert BASIC file type, keeping ASCII: " + option.name);
+					}
+				}
+			} else if (targetType === "T" || targetType === "P") {
+				UiUtils.console.warn("Controller: Cannot convert non-BASIC file to " + targetType + ": " + option.name);
+				targetType = sourceType;
 			}
+
+			meta.typeString = targetType;
+			meta.start = targetType === "T" || targetType === "P" ? 0x170 : meta.start || 0;
+			meta.length = data.length;
+			meta.entry = 0;
 
 			if (exportDSK) {
 				fileHandler.addFileToDiskImage(name, data, meta);
