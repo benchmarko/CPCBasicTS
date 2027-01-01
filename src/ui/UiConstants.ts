@@ -81,7 +81,7 @@ export const enum ViewID { // eslint-disable-line no-shadow
 	redoButton2 = "redoButton2",
 	renumArea = "renumArea",
 	renumButton = "renumButton",
-	renumKeepInput = "renumKeepInput",
+	renumEndInput = "renumEndInput",
 	renumNewInput = "renumNewInput",
 	renumPopoverButton = "renumPopoverButton",
 	renumStartInput = "renumStartInput",

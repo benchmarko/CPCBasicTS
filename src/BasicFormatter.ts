@@ -314,7 +314,7 @@ export class BasicFormatter {
 		}
 	}
 
-	private fnRenumberLines(lines: LinesType, refs: RefsEntry[], newLine: number, oldLine: number, step: number, keep: number) {
+	private fnRenumberLines(lines: LinesType, refs: RefsEntry[], newLine: number, oldLine: number, step: number, endLine: number) {
 		const changes: ChangesType = {},
 			keys = Object.keys(lines);
 
@@ -329,7 +329,7 @@ export class BasicFormatter {
 				hasLabel = BasicFormatter.fnHasLabel(lineEntry.value),
 				line = Number(lineEntry.value);
 
-			if (!hasLabel || (line >= oldLine && line < keep)) {
+			if (!hasLabel || (line >= oldLine && line <= endLine)) {
 				if (newLine > 65535) {
 					throw this.composeError(Error(), "Line number overflow", lineEntry.value, lineEntry.pos);
 				}
@@ -344,7 +344,7 @@ export class BasicFormatter {
 				lineString = ref.value,
 				line = Number(lineString);
 
-			if (line >= oldLine && line < keep) {
+			if (line >= oldLine && line <= endLine) {
 				if (lineString !== lines[lineString].newValue) {
 					ref.newValue = lines[lineString].newValue;
 					changes[ref.pos] = ref;
@@ -372,13 +372,13 @@ export class BasicFormatter {
 		return input;
 	}
 
-	private fnRenumber(input: string, parseTree: ParserNode[], newLine: number, oldLine: number, step: number, keep: number) {
+	private fnRenumber(input: string, parseTree: ParserNode[], newLine: number, oldLine: number, step: number, endLine: number) {
 		const refs: RefsEntry[] = [], // references
 			lines = this.fnCreateLabelMap(parseTree, Boolean(this.options.implicitLines));
 
 		this.fnAddReferences(parseTree, lines, refs); // create reference list
 
-		const changes = this.fnRenumberLines(lines, refs, newLine, oldLine, step, keep),
+		const changes = this.fnRenumberLines(lines, refs, newLine, oldLine, step, endLine),
 			output = BasicFormatter.fnApplyChanges(input, changes);
 
 		return output;
@@ -616,7 +616,7 @@ export class BasicFormatter {
 		});
 	}
 
-	renumber(input: string, newLine: number, oldLine: number, step: number, keep: number): IOutput {
+	renumber(input: string, newLine: number, oldLine: number, step: number, endLine: number): IOutput {
 		this.prepareParser();
 		const out: IOutput = {
 			text: ""
@@ -624,9 +624,12 @@ export class BasicFormatter {
 
 		this.label = ""; // current line (label)
 		try {
+			if (endLine < oldLine) {
+				throw this.composeError(Error(), "End line is before start line", String(endLine), 0);
+			}
 			const tokens = this.options.lexer.lex(input),
 				parseTree = this.options.parser.parse(tokens),
-				output = this.fnRenumber(input, parseTree, newLine, oldLine, step, keep || 65535);
+				output = this.fnRenumber(input, parseTree, newLine, oldLine, step, endLine || 65535);
 
 			out.text = output;
 		} catch (e) {

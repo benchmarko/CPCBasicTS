@@ -877,7 +877,7 @@ export class Controller implements IController {
 		this.runtime.renumProgram(
 			this.getInputText(),
 			paras,
-			(source, newLine, oldLine, step, keep) => this.runtime.basicFormatter.renumber(source, newLine, oldLine, step, keep),
+			(source, newLine, oldLine, step, endLine) => this.runtime.basicFormatter.renumber(source, newLine, oldLine, step, endLine),
 			(source) => {
 				this.fnPutChangedInputOnStack();
 				this.setInputText(source, true);
@@ -1331,15 +1331,22 @@ export class Controller implements IController {
 		this.startMainLoop();
 	}
 
-	startRenum(options: RenumOptions = this.uiController.getRenumOptions()): void {
+	startRenum(options?: RenumOptions): void {
 		const stream = 0;
 
+		if (options === undefined) {
+			if (!this.uiController.isRenumOptionsValid()) {
+				return;
+			}
+			options = this.uiController.getRenumOptions();
+		}
 		this.runtime.beginRenumber(options);
 
 		if (this.vm.pos(stream) > 1) {
 			this.vm.print(stream, "\r\n");
 		}
-		this.vm.print(stream, "renum\r\n");
+		const optionList = options.endLine === 65535 ? Object.values(options).slice(0, -1) : Object.values(options);
+		this.vm.print(stream, `renum ${optionList.join(",")}\r\n`);
 		this.startMainLoop();
 	}
 

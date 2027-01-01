@@ -134,9 +134,9 @@ export interface VmLineRenumParas extends VmBaseParas { // renum lines
 	newLine?: number // (req)
 	oldLine?: number // (req)
 	step?: number // (req)
-	keep?: number // (req)
+	endLine?: number // (req)
 }
-export type RenumOptions = Pick<VmLineRenumParas, "newLine" | "oldLine" | "step" | "keep">;
+export type RenumOptions = Pick<VmLineRenumParas, "newLine" | "oldLine" | "step" | "endLine">;
 
 export interface ExampleLoadOptions {
 	autorun?: boolean
@@ -201,7 +201,7 @@ export interface ICpcVm {
 	vmAdaptFilename(name: string, err: string): string
 	vmGetVariableByIndex(index: number): VariableValue
 	vmChangeMode(mode: number): void
-	renum(newLine: number, oldLine: number, step: number, keep: number): void
+	renum(newLine: number, oldLine: number, step: number, endLine: number): void
 	vmNotImplemented(name: string): void
 }
 

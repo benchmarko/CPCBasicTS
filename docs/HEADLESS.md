@@ -63,9 +63,9 @@ For the `fn...` commands, update the corresponding model property first; these
 commands explicitly apply that property to existing compiler/runtime instances.
 Array-bound changes reset the current execution position and clear variables.
 
-`startRenum({ newLine, oldLine, step, keep })` schedules renumbering without UI
+`startRenum({ newLine, oldLine, step, endLine })` schedules renumbering without UI
 fields. All options are optional; omitted values use the existing defaults of
-10, 1, 10, and 65535. Calling the browser controller without arguments still
+10, 1, 10, and 65535. `endLine` is inclusive. Calling the browser controller without arguments still
 uses the renumber fields. Source changes and failures use the normal source and
 diagnostic callbacks.
 

@@ -220,12 +220,12 @@ QUnit.module("Runtime", function () {
 
 		runtime.vm.vmStop("", 0, true);
 		const line = runtime.vm.line;
-		runtime.beginRenumber({ newLine: 100, oldLine: 10, step: 5, keep: 65535 });
+		runtime.beginRenumber({ newLine: 100, oldLine: 10, step: 5, endLine: 65535 });
 		const renumberStop = runtime.vm.vmGetStopObject();
 		assert.strictEqual(renumberStop.reason, "renumLines");
 		assert.strictEqual(renumberStop.priority, 85);
 		assert.deepEqual(renumberStop.paras, {
-			command: "renum", stream: 0, newLine: 100, oldLine: 10, step: 5, keep: 65535, line
+			command: "renum", stream: 0, newLine: 100, oldLine: 10, step: 5, endLine: 65535, line
 		});
 
 		runtime.vm.vmStop("", 0, true);

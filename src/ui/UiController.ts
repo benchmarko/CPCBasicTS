@@ -50,8 +50,31 @@ export class UiController {
 			newLine: Number(this.view.getInputValue(ViewID.renumNewInput)),
 			oldLine: Number(this.view.getInputValue(ViewID.renumStartInput)),
 			step: Number(this.view.getInputValue(ViewID.renumStepInput)),
-			keep: Number(this.view.getInputValue(ViewID.renumKeepInput))
+			endLine: Number(this.view.getInputValue(ViewID.renumEndInput))
 		};
+	}
+
+	isRenumOptionsValid(): boolean {
+		const ids = [
+			ViewID.renumNewInput,
+			ViewID.renumStartInput,
+			ViewID.renumStepInput,
+			ViewID.renumEndInput
+		];
+		for (const id of ids) {
+			this.view.setInputValidityMessage(id, "");
+			if (!this.view.isInputValid(id)) {
+				this.view.reportInputValidity(id);
+				return false;
+			}
+		}
+		const options = this.getRenumOptions();
+		if (options.endLine !== undefined && options.oldLine !== undefined && options.endLine < options.oldLine) {
+			this.view.setInputValidityMessage(ViewID.renumEndInput, "End line must be equal to or greater than start line.");
+			this.view.reportInputValidity(ViewID.renumEndInput);
+			return false;
+		}
+		return true;
 	}
 
 	onVarSelectChange() {

@@ -480,7 +480,7 @@ QUnit.module("Controller0", function (hooks) {
 	QUnit.test("explicit renumber parameters update line references", function (assert) {
 		const host = createController();
 		host.controller.setInputText("10 GOTO 30\n20 PRINT 7\n30 END");
-		host.controller.startRenum({ newLine: 100, oldLine: 1, step: 5, keep: 65535 });
+		host.controller.startRenum({ newLine: 100, oldLine: 1, step: 5, endLine: 65535 });
 		host.drain();
 		assert.strictEqual(host.controller.getInputText(), "100 GOTO 110\n105 PRINT 7\n110 END");
 		assert.deepEqual(host.diagnostics, []);
@@ -489,7 +489,7 @@ QUnit.module("Controller0", function (hooks) {
 	QUnit.test("partial renumbering preserves preceding lines and updates their references", function (assert) {
 		const host = createController();
 		host.controller.setInputText("100 GOTO 300\n200 PRINT 7\n300 END");
-		host.controller.startRenum({ newLine: 1000, oldLine: 200, step: 50 });
+		host.controller.startRenum({ newLine: 1000, oldLine: 200, step: 50, endLine: 300 });
 		host.drain();
 		assert.strictEqual(host.controller.getInputText(), "100 GOTO 1050\n1000 PRINT 7\n1050 END");
 		assert.deepEqual(host.diagnostics, []);

@@ -239,17 +239,17 @@
 						<span id="renumArea" class="popover right-align displayNone">
 							<fieldset>
 								<legend title="Line Numbers">Line Numbers</legend>
-								<input id="renumNewInput" value="10" min="0" max="65535" type="number" title="First resulting line number" placeholder="value">
+								<input id="renumNewInput" value="10" min="1" max="65535" step="1" required type="number" title="First resulting line number" placeholder="value">
 								<label for="renumNewInput" title="First resulting line number">New</label>
 								<br>
-								<input id="renumStartInput" value="1" min="0" max="65535" type="number" title="First existing line to renumber" placeholder="value">
+								<input id="renumStartInput" value="1" min="1" max="65535" step="1" required type="number" title="First existing line to renumber" placeholder="value">
 								<label for="renumStartInput" title="First existing line to renumber">Start</label>
 								<br>
-								<input id="renumStepInput" value="10" min="0" max="65535" type="number" title="Increment between resulting line numbers" placeholder="value">
+								<input id="renumStepInput" value="10" min="1" max="65535" step="1" required type="number" title="Increment between resulting line numbers" placeholder="value">
 								<label for="renumStepInput" title="Increment between resulting line numbers">Step</label>
 								<br>
-								<input id="renumKeepInput" value="65535" min="0" max="65535" type="number" title="First existing line number to leave unchanged" placeholder="value">
-								<label for="renumKeepInput" title="First existing line number to leave unchanged">Keep</label>
+								<input id="renumEndInput" value="65535" min="1" max="65535" step="1" required type="number" title="Last existing line number to renumber" placeholder="value">
+								<label for="renumEndInput" title="Last existing line number to renumber">End</label>
 								<br>
 								<button id="renumButton" class="popoverElement" title="Renumber lines">Renum</button>
 								<br>

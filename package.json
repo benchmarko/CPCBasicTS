@@ -1,6 +1,6 @@
 {
   "name": "cpcbasicts",
-  "version": "0.7.38",
+  "version": "0.7.39",
   "description": "CPCBasicTS - Run CPC BASIC in a Browser or Node.js",
   "main": "./dist/cpcbasic.js",
   "exports": {

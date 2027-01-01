@@ -78,7 +78,7 @@ The browser app targets ES2020 and does not include legacy browser polyfills.
   - Programs with multiple implementations provide an implementation picker in the BASIC toolbar. Switching implementations changes the source.
   - The **Check** button checks the syntax of the program. It compiles the program to JavaScript.
   - The **Renum** button opens a popover with functions to renumber lines.
-    - The **Renum** popover button renumbers the lines (see also *RENUM*)
+    - The **Renum** popover button renumbers the lines (see also *RENUM*). **New** is the first resulting line, **Start** is the first existing line, **Step** is the increment, and **End** is the inclusive last existing line.
     - The **Add** button adds (missing) line numbers to the program. New numbers are increased by one.
     - The **Remove** button removes unreferenced line numbers from the program. Use the setting "Implicit Lines" to run such programs.
     - The **Undo** button reverts the last renum or pretty print.
@@ -159,7 +159,7 @@ The normal `autorun` setting also applies when loading an implementation directl
   This is different to the unofficial and not very useful Gate Array mode 3 on a real CPC: [CPC live: Graphics](http://cpctech.cpc-live.com/docs/graphics.html).
 Several examples use CPCBasicTS mode 3 when available, e.g. [Art](https://benchmarko.github.io/CPCBasicTS/?database=apps&example=test/art), [Landscape](https://benchmarko.github.io/CPCBasicTS/?database=apps&example=test/landscape), [Rectangles](https://benchmarko.github.io/CPCBasicTS/?database=apps&example=test/rectangles).
 - *|MODE,n*: Change mode without *CLS*, including mode 3.
-- *|RENUM,...*: similar to *RENUM* but with a 4th parameter to keep line numbers starting with this line
+- *|RENUM,new,old,step,end*: renumbers existing lines from `old` through `end` (inclusive), starting at `new` in increments of `step`
 - Integer computations are not limited to 16 bit but use 32 bit.
 - *PEEK & POKE* features:
   - Access screen memory in screen base address range, e.g. &C000-&FFFF or &4000-&7FFF

@@ -3688,11 +3688,14 @@ export class CpcVm implements ICpcVm {
 		return remain;
 	}
 
-	renum(newLine = 10, oldLine = 1, step = 10, keep = 65535): void { // varargs: new number, old number, step, keep line (only for |renum)
+	renum(newLine = 10, oldLine = 1, step = 10, endLine = 65535): void { // varargs: new number, old number, step, last line
 		newLine = this.vmInRangeRound(newLine, 1, 65535, "RENUM");
 		oldLine = this.vmInRangeRound(oldLine, 1, 65535, "RENUM");
 		step = this.vmInRangeRound(step, 1, 65535, "RENUM");
-		keep = this.vmInRangeRound(keep, 1, 65535, "RENUM");
+		endLine = this.vmInRangeRound(endLine, 1, 65535, "RENUM");
+		if (endLine < oldLine) {
+			throw this.vmComposeError(Error(), 5, "RENUM " + endLine);
+		}
 
 		const lineRenumParas: VmLineRenumParas = {
 			command: "renum",
@@ -3701,7 +3704,7 @@ export class CpcVm implements ICpcVm {
 			newLine: newLine,
 			oldLine: oldLine,
 			step: step,
-			keep: keep // keep lines
+			endLine: endLine
 		};
 
 		this.vmStop("renumLines", 85, false, lineRenumParas);

@@ -174,6 +174,22 @@ export class View {
 
 		return element.value;
 	}
+	isInputValid(id: ViewID): boolean { // eslint-disable-line class-methods-use-this
+		const element = View.getElementByIdAs<HTMLInputElement>(id);
+
+		return element.checkValidity();
+	}
+	reportInputValidity(id: ViewID): boolean { // eslint-disable-line class-methods-use-this
+		const element = View.getElementByIdAs<HTMLInputElement>(id);
+
+		return element.reportValidity();
+	}
+	setInputValidityMessage(id: ViewID, message: string): this { // eslint-disable-line class-methods-use-this
+		const element = View.getElementByIdAs<HTMLInputElement>(id);
+
+		element.setCustomValidity(message);
+		return this;
+	}
 	setInputValue(id: ViewID, value: string): this {
 		const element = View.getElementByIdAs<HTMLInputElement>(id);
 
