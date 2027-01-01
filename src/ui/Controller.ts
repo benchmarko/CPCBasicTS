@@ -765,12 +765,10 @@ export class Controller implements IController {
 		}
 
 		if (plan.status === "loaded" && exampleEntry) {
-			this.model.setProperty(ModelPropID.example, example);
 			const fnExampleLoaded = this.createFnExampleLoaded(example, url, inFile);
 
 			fnExampleLoaded("", example, true);
 		} else if (plan.status === "fetch" && exampleEntry) { // need to load
-			this.model.setProperty(ModelPropID.example, example);
 			this.getLoadScript()(url, this.createFnExampleLoaded(example, url, inFile), this.createFnExampleError(example, url, inFile), example);
 		} else { // keep original example in this error case
 			if (example !== "") { // only if not empty

@@ -377,12 +377,10 @@ export class Controller0 implements IRuntimeController {
 		}
 
 		if (plan.status === "loaded" && exampleEntry) {
-			this.core.getModel().setProperty(ModelPropID.example, example);
 			const fnExampleLoaded = this.createFnExampleLoaded(example, url, inFile);
 
 			fnExampleLoaded("", example, true);
 		} else if (plan.status === "fetch" && exampleEntry) { // need to load
-			this.core.getModel().setProperty(ModelPropID.example, example);
 			this.getLoadScript()(url, this.createFnExampleLoaded(example, url, inFile), this.createFnExampleError(example, url, inFile), example);
 		} else { // keep original example in this error case
 			if (example !== "") { // only if not empty

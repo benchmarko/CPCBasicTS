@@ -390,6 +390,23 @@ QUnit.module("Controller0", function (hooks) {
 		assert.deepEqual(host.diagnostics, []);
 	});
 
+	QUnit.test("OPENIN of a sibling example preserves the current implementation", function (assert) {
+		const host = createController();
+		const model = host.core.getModel();
+
+		model.setProperty("example", "test/testlzs");
+		model.setProperty("implementation", "rsx");
+		model.setExample({ key: "test/testlzs", title: "Test LZS", meta: "", loaded: true, script: '10 END' });
+		model.setExample({ key: "test/testlzs.rsx", title: "Test LZS RSX", meta: "", loaded: true, script: '10 REM RSX DATA' });
+
+		host.controller.setInputText('10 OPENIN "!testlzs.rsx":CLOSEIN:END');
+		host.controller.startParseRun();
+		host.drain();
+
+		assert.strictEqual(model.getAllProperties().example, "test/testlzs");
+		assert.strictEqual(model.getAllProperties().implementation, "rsx");
+	});
+
 	QUnit.test("data examples remain load-only even with an autorun override", function (assert) {
 		const host = createController(),
 			source = '10 PRINT "DATA":END';
