@@ -390,6 +390,23 @@ QUnit.module("Controller0", function (hooks) {
 		assert.deepEqual(host.diagnostics, []);
 	});
 
+	QUnit.test("OPENIN of a sibling example preserves the current implementation", function (assert) {
+		const host = createController();
+		const model = host.core.getModel();
+
+		model.setProperty("example", "test/testlzs");
+		model.setProperty("implementation", "rsx");
+		model.setExample({ key: "test/testlzs", title: "Test LZS", meta: "", loaded: true, script: '10 END' });
+		model.setExample({ key: "test/testlzs.rsx", title: "Test LZS RSX", meta: "", loaded: true, script: '10 REM RSX DATA' });
+
+		host.controller.setInputText('10 OPENIN "!testlzs.rsx":CLOSEIN:END');
+		host.controller.startParseRun();
+		host.drain();
+
+		assert.strictEqual(model.getAllProperties().example, "test/testlzs");
+		assert.strictEqual(model.getAllProperties().implementation, "rsx");
+	});
+
 	QUnit.test("data examples remain load-only even with an autorun override", function (assert) {
 		const host = createController(),
 			source = '10 PRINT "DATA":END';
@@ -463,7 +480,7 @@ QUnit.module("Controller0", function (hooks) {
 	QUnit.test("explicit renumber parameters update line references", function (assert) {
 		const host = createController();
 		host.controller.setInputText("10 GOTO 30\n20 PRINT 7\n30 END");
-		host.controller.startRenum({ newLine: 100, oldLine: 1, step: 5, keep: 65535 });
+		host.controller.startRenum({ newLine: 100, oldLine: 1, step: 5, endLine: 65535 });
 		host.drain();
 		assert.strictEqual(host.controller.getInputText(), "100 GOTO 110\n105 PRINT 7\n110 END");
 		assert.deepEqual(host.diagnostics, []);
@@ -472,7 +489,7 @@ QUnit.module("Controller0", function (hooks) {
 	QUnit.test("partial renumbering preserves preceding lines and updates their references", function (assert) {
 		const host = createController();
 		host.controller.setInputText("100 GOTO 300\n200 PRINT 7\n300 END");
-		host.controller.startRenum({ newLine: 1000, oldLine: 200, step: 50 });
+		host.controller.startRenum({ newLine: 1000, oldLine: 200, step: 50, endLine: 300 });
 		host.drain();
 		assert.strictEqual(host.controller.getInputText(), "100 GOTO 1050\n1000 PRINT 7\n1050 END");
 		assert.deepEqual(host.diagnostics, []);

@@ -213,7 +213,7 @@
 	  ViewID2["redoButton2"] = "redoButton2";
 	  ViewID2["renumArea"] = "renumArea";
 	  ViewID2["renumButton"] = "renumButton";
-	  ViewID2["renumKeepInput"] = "renumKeepInput";
+	  ViewID2["renumEndInput"] = "renumEndInput";
 	  ViewID2["renumNewInput"] = "renumNewInput";
 	  ViewID2["renumPopoverButton"] = "renumPopoverButton";
 	  ViewID2["renumStartInput"] = "renumStartInput";
@@ -29984,6 +29984,19 @@
 	    const element = _View.getElementByIdAs(id);
 	    return element.value;
 	  }
+	  isInputValid(id) {
+	    const element = _View.getElementByIdAs(id);
+	    return element.checkValidity();
+	  }
+	  reportInputValidity(id) {
+	    const element = _View.getElementByIdAs(id);
+	    return element.reportValidity();
+	  }
+	  setInputValidityMessage(id, message) {
+	    const element = _View.getElementByIdAs(id);
+	    element.setCustomValidity(message);
+	    return this;
+	  }
 	  setInputValue(id, value) {
 	    const element = _View.getElementByIdAs(id);
 	    element.value = value;
@@ -35220,8 +35233,30 @@
 	      newLine: Number(this.view.getInputValue(ViewID.renumNewInput)),
 	      oldLine: Number(this.view.getInputValue(ViewID.renumStartInput)),
 	      step: Number(this.view.getInputValue(ViewID.renumStepInput)),
-	      keep: Number(this.view.getInputValue(ViewID.renumKeepInput))
+	      endLine: Number(this.view.getInputValue(ViewID.renumEndInput))
 	    };
+	  }
+	  isRenumOptionsValid() {
+	    const ids = [
+	      ViewID.renumNewInput,
+	      ViewID.renumStartInput,
+	      ViewID.renumStepInput,
+	      ViewID.renumEndInput
+	    ];
+	    for (const id of ids) {
+	      this.view.setInputValidityMessage(id, "");
+	      if (!this.view.isInputValid(id)) {
+	        this.view.reportInputValidity(id);
+	        return false;
+	      }
+	    }
+	    const options = this.getRenumOptions();
+	    if (options.endLine !== void 0 && options.oldLine !== void 0 && options.endLine < options.oldLine) {
+	      this.view.setInputValidityMessage(ViewID.renumEndInput, "End line must be equal to or greater than start line.");
+	      this.view.reportInputValidity(ViewID.renumEndInput);
+	      return false;
+	    }
+	    return true;
 	  }
 	  onVarSelectChange() {
 	    this.commonEventHandler.onVarSelectChange();
@@ -37645,11 +37680,9 @@
 	      UiUtils.console.debug("loadExample: name=" + example + " (current=" + key + ")");
 	    }
 	    if (plan.status === "loaded" && exampleEntry) {
-	      this.model.setProperty(ModelPropID.example, example);
 	      const fnExampleLoaded = this.createFnExampleLoaded(example, url, inFile);
 	      fnExampleLoaded("", example, true);
 	    } else if (plan.status === "fetch" && exampleEntry) {
-	      this.model.setProperty(ModelPropID.example, example);
 	      this.getLoadScript()(url, this.createFnExampleLoaded(example, url, inFile), this.createFnExampleError(example, url, inFile), example);
 	    } else {
 	      if (example !== "") {
@@ -37762,7 +37795,7 @@
 	    this.runtime.renumProgram(
 	      this.getInputText(),
 	      paras,
-	      (source, newLine, oldLine, step, keep) => this.runtime.basicFormatter.renumber(source, newLine, oldLine, step, keep),
+	      (source, newLine, oldLine, step, endLine) => this.runtime.basicFormatter.renumber(source, newLine, oldLine, step, endLine),
 	      (source) => {
 	        this.fnPutChangedInputOnStack();
 	        this.setInputText(source, true);
@@ -38130,13 +38163,21 @@
 	    });
 	    this.startMainLoop();
 	  }
-	  startRenum(options = this.uiController.getRenumOptions()) {
+	  startRenum(options) {
 	    const stream = 0;
+	    if (options === void 0) {
+	      if (!this.uiController.isRenumOptionsValid()) {
+	        return;
+	      }
+	      options = this.uiController.getRenumOptions();
+	    }
 	    this.runtime.beginRenumber(options);
 	    if (this.vm.pos(stream) > 1) {
 	      this.vm.print(stream, "\r\n");
 	    }
-	    this.vm.print(stream, "renum\r\n");
+	    const optionList = options.endLine === 65535 ? Object.values(options).slice(0, -1) : Object.values(options);
+	    this.vm.print(stream, `renum ${optionList.join(",")}\r
+`);
 	    this.startMainLoop();
 	  }
 	  startRun() {

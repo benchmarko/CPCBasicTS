@@ -306,8 +306,8 @@ QUnit.module("BasicFormatter:renumber: Tests", function (hooks) {
 		const newLine = 10,
 			oldLine = 1,
 			step = 10,
-			keep = 65535,
-			output = basicFormatter.renumber(key, newLine, oldLine, step, keep),
+			endLine = 65535,
+			output = basicFormatter.renumber(key, newLine, oldLine, step, endLine),
 			result = output.error ? String(output.error) : output.text;
 
 		return result;

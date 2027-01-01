@@ -47,8 +47,8 @@ QUnit.module("ProgramRunner", function () {
 			source = "10 END";
 		let outputSource = "";
 		const outputErrors: Error[] = [];
-		const output = ProgramRunner.renumberProgram(vm, source, paras, (input, newLine, oldLine, step, keep) => {
-			calls.push(["renumber", input, newLine, oldLine, step, keep]);
+		const output = ProgramRunner.renumberProgram(vm, source, paras, (input, newLine, oldLine, step, endLine) => {
+			calls.push(["renumber", input, newLine, oldLine, step, endLine]);
 			return { text: "100 END" };
 		}, (updated) => { outputSource = updated; }, (error) => { outputErrors.push(error); });
 		assert.strictEqual(output.text, "100 END");
@@ -66,8 +66,8 @@ QUnit.module("ProgramRunner", function () {
 			error = Object.assign(new Error("renumber failed"), { value: "99", pos: 8 });
 		let outputSource = "unchanged",
 			reported: Error | undefined;
-		const output = ProgramRunner.renumberProgram(vm, "10 GOTO 99", { command: "renum", stream: 0, line: 10, newLine: 100, oldLine: 20, step: 5, keep: 900 }, (_source, newLine, oldLine, step, keep) => {
-			assert.deepEqual([newLine, oldLine, step, keep], [100, 20, 5, 900]);
+		const output = ProgramRunner.renumberProgram(vm, "10 GOTO 99", { command: "renum", stream: 0, line: 10, newLine: 100, oldLine: 20, step: 5, endLine: 900 }, (_source, newLine, oldLine, step, endLine) => {
+			assert.deepEqual([newLine, oldLine, step, endLine], [100, 20, 5, 900]);
 			return { text: "", error };
 		}, (source) => { outputSource = source; }, (value) => { reported = value; });
 		assert.strictEqual(output.error, error);

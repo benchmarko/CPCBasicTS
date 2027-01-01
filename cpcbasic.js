@@ -337,7 +337,7 @@
 	      this.fnAddReferencesForNode(nodes[i], lines, refs);
 	    }
 	  }
-	  fnRenumberLines(lines, refs, newLine, oldLine, step, keep) {
+	  fnRenumberLines(lines, refs, newLine, oldLine, step, endLine) {
 	    const changes = {}, keys = Object.keys(lines);
 	    function fnSortbyPosition(a, b) {
 	      return lines[a].pos - lines[b].pos;
@@ -345,7 +345,7 @@
 	    keys.sort(fnSortbyPosition);
 	    for (let i = 0; i < keys.length; i += 1) {
 	      const lineEntry = lines[keys[i]], hasLabel = BasicFormatter.fnHasLabel(lineEntry.value), line = Number(lineEntry.value);
-	      if (!hasLabel || line >= oldLine && line < keep) {
+	      if (!hasLabel || line >= oldLine && line <= endLine) {
 	        if (newLine > 65535) {
 	          throw this.composeError(Error(), "Line number overflow", lineEntry.value, lineEntry.pos);
 	        }
@@ -356,7 +356,7 @@
 	    }
 	    for (let i = 0; i < refs.length; i += 1) {
 	      const ref = refs[i], lineString = ref.value, line = Number(lineString);
-	      if (line >= oldLine && line < keep) {
+	      if (line >= oldLine && line <= endLine) {
 	        if (lineString !== lines[lineString].newValue) {
 	          ref.newValue = lines[lineString].newValue;
 	          changes[ref.pos] = ref;
@@ -377,10 +377,10 @@
 	    }
 	    return input;
 	  }
-	  fnRenumber(input, parseTree, newLine, oldLine, step, keep) {
+	  fnRenumber(input, parseTree, newLine, oldLine, step, endLine) {
 	    const refs = [], lines = this.fnCreateLabelMap(parseTree, Boolean(this.options.implicitLines));
 	    this.fnAddReferences(parseTree, lines, refs);
-	    const changes = this.fnRenumberLines(lines, refs, newLine, oldLine, step, keep), output = BasicFormatter.fnApplyChanges(input, changes);
+	    const changes = this.fnRenumberLines(lines, refs, newLine, oldLine, step, endLine), output = BasicFormatter.fnApplyChanges(input, changes);
 	    return output;
 	  }
 	  prepareParser() {
@@ -566,14 +566,17 @@
 	      return output.map((line) => line.text).join("\n");
 	    });
 	  }
-	  renumber(input, newLine, oldLine, step, keep) {
+	  renumber(input, newLine, oldLine, step, endLine) {
 	    this.prepareParser();
 	    const out = {
 	      text: ""
 	    };
 	    this.label = "";
 	    try {
-	      const tokens = this.options.lexer.lex(input), parseTree = this.options.parser.parse(tokens), output = this.fnRenumber(input, parseTree, newLine, oldLine, step, keep || 65535);
+	      if (endLine < oldLine) {
+	        throw this.composeError(Error(), "End line is before start line", String(endLine), 0);
+	      }
+	      const tokens = this.options.lexer.lex(input), parseTree = this.options.parser.parse(tokens), output = this.fnRenumber(input, parseTree, newLine, oldLine, step, endLine || 65535);
 	      out.text = output;
 	    } catch (e) {
 	      if (Utils.isCustomError(e)) {
@@ -10843,11 +10846,14 @@
 	    }
 	    return remain;
 	  }
-	  renum(newLine = 10, oldLine = 1, step = 10, keep = 65535) {
+	  renum(newLine = 10, oldLine = 1, step = 10, endLine = 65535) {
 	    newLine = this.vmInRangeRound(newLine, 1, 65535, "RENUM");
 	    oldLine = this.vmInRangeRound(oldLine, 1, 65535, "RENUM");
 	    step = this.vmInRangeRound(step, 1, 65535, "RENUM");
-	    keep = this.vmInRangeRound(keep, 1, 65535, "RENUM");
+	    endLine = this.vmInRangeRound(endLine, 1, 65535, "RENUM");
+	    if (endLine < oldLine) {
+	      throw this.vmComposeError(Error(), 5, "RENUM " + endLine);
+	    }
 	    const lineRenumParas = {
 	      command: "renum",
 	      stream: 0,
@@ -10857,8 +10863,7 @@
 	      newLine,
 	      oldLine,
 	      step,
-	      keep
-	      // keep lines
+	      endLine
 	    };
 	    this.vmStop("renumLines", 85, false, lineRenumParas);
 	  }
@@ -11877,7 +11882,7 @@
 	    vm.vmStop("waitInput", 45, true, input);
 	  }
 	  static renumberProgram(vm, source, paras, renumber, setSource, onError) {
-	    const output = renumber(source, paras.newLine || 10, paras.oldLine || 1, paras.step || 10, paras.keep || 65535);
+	    const output = renumber(source, paras.newLine || 10, paras.oldLine || 1, paras.step || 10, paras.endLine || 65535);
 	    if (output.error) {
 	      onError(output.error);
 	    } else {
@@ -12943,7 +12948,7 @@
 	      newLine: options.newLine,
 	      oldLine: options.oldLine,
 	      step: options.step,
-	      keep: options.keep,
+	      endLine: options.endLine,
 	      line: this.vm.line
 	    });
 	  }
@@ -13577,11 +13582,9 @@
 	      Utils.console.debug("loadExample: name=" + example + " (current=" + key + ")");
 	    }
 	    if (plan.status === "loaded" && exampleEntry) {
-	      this.core.getModel().setProperty(ModelPropID.example, example);
 	      const fnExampleLoaded = this.createFnExampleLoaded(example, url, inFile);
 	      fnExampleLoaded("", example, true);
 	    } else if (plan.status === "fetch" && exampleEntry) {
-	      this.core.getModel().setProperty(ModelPropID.example, example);
 	      this.getLoadScript()(url, this.createFnExampleLoaded(example, url, inFile), this.createFnExampleError(example, url, inFile), example);
 	    } else {
 	      if (example !== "") {
@@ -13693,7 +13696,7 @@
 	    this.runtime.renumProgram(
 	      this.getInputText(),
 	      paras,
-	      (source, newLine, oldLine, step, keep) => this.runtime.basicFormatter.renumber(source, newLine, oldLine, step, keep),
+	      (source, newLine, oldLine, step, endLine) => this.runtime.basicFormatter.renumber(source, newLine, oldLine, step, endLine),
 	      (source) => {
 	        this.setInputText(source, true);
 	      },
@@ -13890,7 +13893,9 @@
 	    if (this.vm.pos(stream) > 1) {
 	      this.vm.print(stream, "\r\n");
 	    }
-	    this.vm.print(stream, "renum\r\n");
+	    const optionList = options.endLine === 65535 ? Object.values(options).slice(0, -1) : Object.values(options);
+	    this.vm.print(stream, `renum ${optionList.join(",")}\r
+`);
 	    this.startMainLoop();
 	  }
 	  startRun() {

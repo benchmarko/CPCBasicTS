@@ -2304,7 +2304,7 @@
 	      this.fnAddReferencesForNode(nodes[i], lines, refs);
 	    }
 	  }
-	  fnRenumberLines(lines, refs, newLine, oldLine, step, keep) {
+	  fnRenumberLines(lines, refs, newLine, oldLine, step, endLine) {
 	    const changes = {}, keys = Object.keys(lines);
 	    function fnSortbyPosition(a, b) {
 	      return lines[a].pos - lines[b].pos;
@@ -2312,7 +2312,7 @@
 	    keys.sort(fnSortbyPosition);
 	    for (let i = 0; i < keys.length; i += 1) {
 	      const lineEntry = lines[keys[i]], hasLabel = BasicFormatter.fnHasLabel(lineEntry.value), line = Number(lineEntry.value);
-	      if (!hasLabel || line >= oldLine && line < keep) {
+	      if (!hasLabel || line >= oldLine && line <= endLine) {
 	        if (newLine > 65535) {
 	          throw this.composeError(Error(), "Line number overflow", lineEntry.value, lineEntry.pos);
 	        }
@@ -2323,7 +2323,7 @@
 	    }
 	    for (let i = 0; i < refs.length; i += 1) {
 	      const ref = refs[i], lineString = ref.value, line = Number(lineString);
-	      if (line >= oldLine && line < keep) {
+	      if (line >= oldLine && line <= endLine) {
 	        if (lineString !== lines[lineString].newValue) {
 	          ref.newValue = lines[lineString].newValue;
 	          changes[ref.pos] = ref;
@@ -2344,10 +2344,10 @@
 	    }
 	    return input;
 	  }
-	  fnRenumber(input, parseTree, newLine, oldLine, step, keep) {
+	  fnRenumber(input, parseTree, newLine, oldLine, step, endLine) {
 	    const refs = [], lines = this.fnCreateLabelMap(parseTree, Boolean(this.options.implicitLines));
 	    this.fnAddReferences(parseTree, lines, refs);
-	    const changes = this.fnRenumberLines(lines, refs, newLine, oldLine, step, keep), output = BasicFormatter.fnApplyChanges(input, changes);
+	    const changes = this.fnRenumberLines(lines, refs, newLine, oldLine, step, endLine), output = BasicFormatter.fnApplyChanges(input, changes);
 	    return output;
 	  }
 	  prepareParser() {
@@ -2533,14 +2533,17 @@
 	      return output.map((line) => line.text).join("\n");
 	    });
 	  }
-	  renumber(input, newLine, oldLine, step, keep) {
+	  renumber(input, newLine, oldLine, step, endLine) {
 	    this.prepareParser();
 	    const out = {
 	      text: ""
 	    };
 	    this.label = "";
 	    try {
-	      const tokens = this.options.lexer.lex(input), parseTree = this.options.parser.parse(tokens), output = this.fnRenumber(input, parseTree, newLine, oldLine, step, keep || 65535);
+	      if (endLine < oldLine) {
+	        throw this.composeError(Error(), "End line is before start line", String(endLine), 0);
+	      }
+	      const tokens = this.options.lexer.lex(input), parseTree = this.options.parser.parse(tokens), output = this.fnRenumber(input, parseTree, newLine, oldLine, step, endLine || 65535);
 	      out.text = output;
 	    } catch (e) {
 	      if (Utils.isCustomError(e)) {
@@ -3091,7 +3094,7 @@
 	    thisHooks.basicFormatter = createBasicFormatter();
 	  });
 	  function runSingleTest(basicFormatter, key) {
-	    const newLine = 10, oldLine = 1, step = 10, keep = 65535, output = basicFormatter.renumber(key, newLine, oldLine, step, keep), result = output.error ? String(output.error) : output.text;
+	    const newLine = 10, oldLine = 1, step = 10, endLine = 65535, output = basicFormatter.renumber(key, newLine, oldLine, step, endLine), result = output.error ? String(output.error) : output.text;
 	    return result;
 	  }
 	  function runTestsFor(category, tests, assert, results) {
@@ -29135,7 +29138,7 @@
 	  ViewID2["redoButton2"] = "redoButton2";
 	  ViewID2["renumArea"] = "renumArea";
 	  ViewID2["renumButton"] = "renumButton";
-	  ViewID2["renumKeepInput"] = "renumKeepInput";
+	  ViewID2["renumEndInput"] = "renumEndInput";
 	  ViewID2["renumNewInput"] = "renumNewInput";
 	  ViewID2["renumPopoverButton"] = "renumPopoverButton";
 	  ViewID2["renumStartInput"] = "renumStartInput";
@@ -37187,6 +37190,19 @@
 	  getInputValue(id) {
 	    const element = _View.getElementByIdAs(id);
 	    return element.value;
+	  }
+	  isInputValid(id) {
+	    const element = _View.getElementByIdAs(id);
+	    return element.checkValidity();
+	  }
+	  reportInputValidity(id) {
+	    const element = _View.getElementByIdAs(id);
+	    return element.reportValidity();
+	  }
+	  setInputValidityMessage(id, message) {
+	    const element = _View.getElementByIdAs(id);
+	    element.setCustomValidity(message);
+	    return this;
 	  }
 	  setInputValue(id, value) {
 	    const element = _View.getElementByIdAs(id);
@@ -47510,11 +47526,14 @@
 	    }
 	    return remain;
 	  }
-	  renum(newLine = 10, oldLine = 1, step = 10, keep = 65535) {
+	  renum(newLine = 10, oldLine = 1, step = 10, endLine = 65535) {
 	    newLine = this.vmInRangeRound(newLine, 1, 65535, "RENUM");
 	    oldLine = this.vmInRangeRound(oldLine, 1, 65535, "RENUM");
 	    step = this.vmInRangeRound(step, 1, 65535, "RENUM");
-	    keep = this.vmInRangeRound(keep, 1, 65535, "RENUM");
+	    endLine = this.vmInRangeRound(endLine, 1, 65535, "RENUM");
+	    if (endLine < oldLine) {
+	      throw this.vmComposeError(Error(), 5, "RENUM " + endLine);
+	    }
 	    const lineRenumParas = {
 	      command: "renum",
 	      stream: 0,
@@ -47524,8 +47543,7 @@
 	      newLine,
 	      oldLine,
 	      step,
-	      keep
-	      // keep lines
+	      endLine
 	    };
 	    this.vmStop("renumLines", 85, false, lineRenumParas);
 	  }
@@ -48544,7 +48562,7 @@
 	    vm.vmStop("waitInput", 45, true, input);
 	  }
 	  static renumberProgram(vm, source, paras, renumber, setSource, onError) {
-	    const output = renumber(source, paras.newLine || 10, paras.oldLine || 1, paras.step || 10, paras.keep || 65535);
+	    const output = renumber(source, paras.newLine || 10, paras.oldLine || 1, paras.step || 10, paras.endLine || 65535);
 	    if (output.error) {
 	      onError(output.error);
 	    } else {
@@ -49610,7 +49628,7 @@
 	      newLine: options.newLine,
 	      oldLine: options.oldLine,
 	      step: options.step,
-	      keep: options.keep,
+	      endLine: options.endLine,
 	      line: this.vm.line
 	    });
 	  }
@@ -52474,8 +52492,30 @@
 	      newLine: Number(this.view.getInputValue(ViewID.renumNewInput)),
 	      oldLine: Number(this.view.getInputValue(ViewID.renumStartInput)),
 	      step: Number(this.view.getInputValue(ViewID.renumStepInput)),
-	      keep: Number(this.view.getInputValue(ViewID.renumKeepInput))
+	      endLine: Number(this.view.getInputValue(ViewID.renumEndInput))
 	    };
+	  }
+	  isRenumOptionsValid() {
+	    const ids = [
+	      ViewID.renumNewInput,
+	      ViewID.renumStartInput,
+	      ViewID.renumStepInput,
+	      ViewID.renumEndInput
+	    ];
+	    for (const id of ids) {
+	      this.view.setInputValidityMessage(id, "");
+	      if (!this.view.isInputValid(id)) {
+	        this.view.reportInputValidity(id);
+	        return false;
+	      }
+	    }
+	    const options = this.getRenumOptions();
+	    if (options.endLine !== void 0 && options.oldLine !== void 0 && options.endLine < options.oldLine) {
+	      this.view.setInputValidityMessage(ViewID.renumEndInput, "End line must be equal to or greater than start line.");
+	      this.view.reportInputValidity(ViewID.renumEndInput);
+	      return false;
+	    }
+	    return true;
 	  }
 	  onVarSelectChange() {
 	    this.commonEventHandler.onVarSelectChange();
@@ -53820,11 +53860,9 @@
 	      UiUtils.console.debug("loadExample: name=" + example + " (current=" + key + ")");
 	    }
 	    if (plan.status === "loaded" && exampleEntry) {
-	      this.model.setProperty(ModelPropID.example, example);
 	      const fnExampleLoaded = this.createFnExampleLoaded(example, url, inFile);
 	      fnExampleLoaded("", example, true);
 	    } else if (plan.status === "fetch" && exampleEntry) {
-	      this.model.setProperty(ModelPropID.example, example);
 	      this.getLoadScript()(url, this.createFnExampleLoaded(example, url, inFile), this.createFnExampleError(example, url, inFile), example);
 	    } else {
 	      if (example !== "") {
@@ -53937,7 +53975,7 @@
 	    this.runtime.renumProgram(
 	      this.getInputText(),
 	      paras,
-	      (source, newLine, oldLine, step, keep) => this.runtime.basicFormatter.renumber(source, newLine, oldLine, step, keep),
+	      (source, newLine, oldLine, step, endLine) => this.runtime.basicFormatter.renumber(source, newLine, oldLine, step, endLine),
 	      (source) => {
 	        this.fnPutChangedInputOnStack();
 	        this.setInputText(source, true);
@@ -54305,13 +54343,21 @@
 	    });
 	    this.startMainLoop();
 	  }
-	  startRenum(options = this.uiController.getRenumOptions()) {
+	  startRenum(options) {
 	    const stream = 0;
+	    if (options === void 0) {
+	      if (!this.uiController.isRenumOptionsValid()) {
+	        return;
+	      }
+	      options = this.uiController.getRenumOptions();
+	    }
 	    this.runtime.beginRenumber(options);
 	    if (this.vm.pos(stream) > 1) {
 	      this.vm.print(stream, "\r\n");
 	    }
-	    this.vm.print(stream, "renum\r\n");
+	    const optionList = options.endLine === 65535 ? Object.values(options).slice(0, -1) : Object.values(options);
+	    this.vm.print(stream, `renum ${optionList.join(",")}\r
+`);
 	    this.startMainLoop();
 	  }
 	  startRun() {
@@ -58103,11 +58149,9 @@
 	      Utils.console.debug("loadExample: name=" + example + " (current=" + key + ")");
 	    }
 	    if (plan.status === "loaded" && exampleEntry) {
-	      this.core.getModel().setProperty(ModelPropID.example, example);
 	      const fnExampleLoaded = this.createFnExampleLoaded(example, url, inFile);
 	      fnExampleLoaded("", example, true);
 	    } else if (plan.status === "fetch" && exampleEntry) {
-	      this.core.getModel().setProperty(ModelPropID.example, example);
 	      this.getLoadScript()(url, this.createFnExampleLoaded(example, url, inFile), this.createFnExampleError(example, url, inFile), example);
 	    } else {
 	      if (example !== "") {
@@ -58219,7 +58263,7 @@
 	    this.runtime.renumProgram(
 	      this.getInputText(),
 	      paras,
-	      (source, newLine, oldLine, step, keep) => this.runtime.basicFormatter.renumber(source, newLine, oldLine, step, keep),
+	      (source, newLine, oldLine, step, endLine) => this.runtime.basicFormatter.renumber(source, newLine, oldLine, step, endLine),
 	      (source) => {
 	        this.setInputText(source, true);
 	      },
@@ -58416,7 +58460,9 @@
 	    if (this.vm.pos(stream) > 1) {
 	      this.vm.print(stream, "\r\n");
 	    }
-	    this.vm.print(stream, "renum\r\n");
+	    const optionList = options.endLine === 65535 ? Object.values(options).slice(0, -1) : Object.values(options);
+	    this.vm.print(stream, `renum ${optionList.join(",")}\r
+`);
 	    this.startMainLoop();
 	  }
 	  startRun() {
@@ -58993,6 +59039,19 @@
 	    assert.strictEqual(host.core.getModel().getAllProperties().autorun, false);
 	    assert.deepEqual(host.diagnostics, []);
 	  });
+	  QUnit.test("OPENIN of a sibling example preserves the current implementation", function(assert) {
+	    const host = createController();
+	    const model = host.core.getModel();
+	    model.setProperty("example", "test/testlzs");
+	    model.setProperty("implementation", "rsx");
+	    model.setExample({ key: "test/testlzs", title: "Test LZS", meta: "", loaded: true, script: "10 END" });
+	    model.setExample({ key: "test/testlzs.rsx", title: "Test LZS RSX", meta: "", loaded: true, script: "10 REM RSX DATA" });
+	    host.controller.setInputText('10 OPENIN "!testlzs.rsx":CLOSEIN:END');
+	    host.controller.startParseRun();
+	    host.drain();
+	    assert.strictEqual(model.getAllProperties().example, "test/testlzs");
+	    assert.strictEqual(model.getAllProperties().implementation, "rsx");
+	  });
 	  QUnit.test("data examples remain load-only even with an autorun override", function(assert) {
 	    const host = createController(), source = '10 PRINT "DATA":END';
 	    host.core.getModel().setExample({ key: "data", title: "Data", meta: "D", loaded: true, script: source });
@@ -59056,7 +59115,7 @@
 	  QUnit.test("explicit renumber parameters update line references", function(assert) {
 	    const host = createController();
 	    host.controller.setInputText("10 GOTO 30\n20 PRINT 7\n30 END");
-	    host.controller.startRenum({ newLine: 100, oldLine: 1, step: 5, keep: 65535 });
+	    host.controller.startRenum({ newLine: 100, oldLine: 1, step: 5, endLine: 65535 });
 	    host.drain();
 	    assert.strictEqual(host.controller.getInputText(), "100 GOTO 110\n105 PRINT 7\n110 END");
 	    assert.deepEqual(host.diagnostics, []);
@@ -59064,7 +59123,7 @@
 	  QUnit.test("partial renumbering preserves preceding lines and updates their references", function(assert) {
 	    const host = createController();
 	    host.controller.setInputText("100 GOTO 300\n200 PRINT 7\n300 END");
-	    host.controller.startRenum({ newLine: 1e3, oldLine: 200, step: 50 });
+	    host.controller.startRenum({ newLine: 1e3, oldLine: 200, step: 50, endLine: 300 });
 	    host.drain();
 	    assert.strictEqual(host.controller.getInputText(), "100 GOTO 1050\n1000 PRINT 7\n1050 END");
 	    assert.deepEqual(host.diagnostics, []);
@@ -60946,11 +61005,11 @@
 	    "4 ": 'CpcVm: Improper argument in 0: REMAIN 4 -- {"_key":"stop","reason":"error","priority":50,"paras":{}}'
 	  },
 	  renum: {
-	    "": '{"_key":"stop","reason":"renumLines","priority":85,"paras":{"command":"renum","stream":0,"line":0,"newLine":10,"oldLine":1,"step":10,"keep":65535}}',
-	    "10 ": '{"_key":"stop","reason":"renumLines","priority":85,"paras":{"command":"renum","stream":0,"line":0,"newLine":10,"oldLine":1,"step":10,"keep":65535}}',
-	    "100,90,15,9000": '{"_key":"stop","reason":"renumLines","priority":85,"paras":{"command":"renum","stream":0,"line":0,"newLine":100,"oldLine":90,"step":15,"keep":9000}}',
-	    "1,1,1,1": '{"_key":"stop","reason":"renumLines","priority":85,"paras":{"command":"renum","stream":0,"line":0,"newLine":1,"oldLine":1,"step":1,"keep":1}}',
-	    "65535,65535,65535,65535": '{"_key":"stop","reason":"renumLines","priority":85,"paras":{"command":"renum","stream":0,"line":0,"newLine":65535,"oldLine":65535,"step":65535,"keep":65535}}',
+	    "": '{"_key":"stop","reason":"renumLines","priority":85,"paras":{"command":"renum","stream":0,"line":0,"newLine":10,"oldLine":1,"step":10,"endLine":65535}}',
+	    "10 ": '{"_key":"stop","reason":"renumLines","priority":85,"paras":{"command":"renum","stream":0,"line":0,"newLine":10,"oldLine":1,"step":10,"endLine":65535}}',
+	    "100,90,15,9000": '{"_key":"stop","reason":"renumLines","priority":85,"paras":{"command":"renum","stream":0,"line":0,"newLine":100,"oldLine":90,"step":15,"endLine":9000}}',
+	    "1,1,1,1": '{"_key":"stop","reason":"renumLines","priority":85,"paras":{"command":"renum","stream":0,"line":0,"newLine":1,"oldLine":1,"step":1,"endLine":1}}',
+	    "65535,65535,65535,65535": '{"_key":"stop","reason":"renumLines","priority":85,"paras":{"command":"renum","stream":0,"line":0,"newLine":65535,"oldLine":65535,"step":65535,"endLine":65535}}',
 	    '""': 'CpcVm: Type mismatch in 0: RENUM  -- {"_key":"stop","reason":"error","priority":50,"paras":{}}',
 	    "-1": 'CpcVm: Improper argument in 0: RENUM -1 -- {"_key":"stop","reason":"error","priority":50,"paras":{}}',
 	    "0 ": 'CpcVm: Improper argument in 0: RENUM 0 -- {"_key":"stop","reason":"error","priority":50,"paras":{}}',
@@ -60960,7 +61019,8 @@
 	    "1,1,0": 'CpcVm: Improper argument in 0: RENUM 0 -- {"_key":"stop","reason":"error","priority":50,"paras":{}}',
 	    "1,1,65536": 'CpcVm: Overflow in 0: RENUM 65536 -- {"_key":"stop","reason":"error","priority":50,"paras":{}}',
 	    "1,1,1,0": 'CpcVm: Improper argument in 0: RENUM 0 -- {"_key":"stop","reason":"error","priority":50,"paras":{}}',
-	    "1,1,1,65536": 'CpcVm: Overflow in 0: RENUM 65536 -- {"_key":"stop","reason":"error","priority":50,"paras":{}}'
+	    "1,1,1,65536": 'CpcVm: Overflow in 0: RENUM 65536 -- {"_key":"stop","reason":"error","priority":50,"paras":{}}',
+	    "1,2,1,1": 'CpcVm: Improper argument in 0: RENUM 1 -- {"_key":"stop","reason":"error","priority":50,"paras":{}}'
 	  },
 	  restore: {
 	    "123 ": "",
@@ -64194,8 +64254,8 @@
 	    }, paras = { command: "renum", stream: 0, line: 12 }, source = "10 END";
 	    let outputSource = "";
 	    const outputErrors = [];
-	    const output = ProgramRunner.renumberProgram(vm, source, paras, (input, newLine, oldLine, step, keep) => {
-	      calls.push(["renumber", input, newLine, oldLine, step, keep]);
+	    const output = ProgramRunner.renumberProgram(vm, source, paras, (input, newLine, oldLine, step, endLine) => {
+	      calls.push(["renumber", input, newLine, oldLine, step, endLine]);
 	      return { text: "100 END" };
 	    }, (updated) => {
 	      outputSource = updated;
@@ -64217,8 +64277,8 @@
 	      }
 	    }, error = Object.assign(new Error("renumber failed"), { value: "99", pos: 8 });
 	    let outputSource = "unchanged", reported;
-	    const output = ProgramRunner.renumberProgram(vm, "10 GOTO 99", { command: "renum", stream: 0, line: 10, newLine: 100, oldLine: 20, step: 5, keep: 900 }, (_source, newLine, oldLine, step, keep) => {
-	      assert.deepEqual([newLine, oldLine, step, keep], [100, 20, 5, 900]);
+	    const output = ProgramRunner.renumberProgram(vm, "10 GOTO 99", { command: "renum", stream: 0, line: 10, newLine: 100, oldLine: 20, step: 5, endLine: 900 }, (_source, newLine, oldLine, step, endLine) => {
+	      assert.deepEqual([newLine, oldLine, step, endLine], [100, 20, 5, 900]);
 	      return { text: "", error };
 	    }, (source) => {
 	      outputSource = source;
@@ -65242,7 +65302,7 @@
 	    assert.ok(runtime.runLoop.isRunning);
 	    runtime.vm.vmStop("", 0, true);
 	    const line = runtime.vm.line;
-	    runtime.beginRenumber({ newLine: 100, oldLine: 10, step: 5, keep: 65535 });
+	    runtime.beginRenumber({ newLine: 100, oldLine: 10, step: 5, endLine: 65535 });
 	    const renumberStop = runtime.vm.vmGetStopObject();
 	    assert.strictEqual(renumberStop.reason, "renumLines");
 	    assert.strictEqual(renumberStop.priority, 85);
@@ -65252,7 +65312,7 @@
 	      newLine: 100,
 	      oldLine: 10,
 	      step: 5,
-	      keep: 65535,
+	      endLine: 65535,
 	      line
 	    });
 	    runtime.vm.vmStop("", 0, true);

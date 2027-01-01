@@ -399,7 +399,7 @@ export class Runtime {
 			newLine: options.newLine,
 			oldLine: options.oldLine,
 			step: options.step,
-			keep: options.keep,
+			endLine: options.endLine,
 			line: this.vm.line
 		});
 	}
@@ -532,7 +532,7 @@ export class Runtime {
 	renumProgram(
 		source: string,
 		paras: VmLineRenumParas,
-		renumber: (source: string, newLine: number, oldLine: number, step: number, keep: number) => IOutput,
+		renumber: (source: string, newLine: number, oldLine: number, step: number, endLine: number) => IOutput,
 		setSource: (source: string) => void,
 		onError: (error: Error) => void
 	): IOutput {

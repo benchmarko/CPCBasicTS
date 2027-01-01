@@ -1402,11 +1402,11 @@ const allTests: AllTestsType = {
 		"4 ": 'CpcVm: Improper argument in 0: REMAIN 4 -- {"_key":"stop","reason":"error","priority":50,"paras":{}}'
 	},
 	renum: {
-		"": '{"_key":"stop","reason":"renumLines","priority":85,"paras":{"command":"renum","stream":0,"line":0,"newLine":10,"oldLine":1,"step":10,"keep":65535}}',
-		"10 ": '{"_key":"stop","reason":"renumLines","priority":85,"paras":{"command":"renum","stream":0,"line":0,"newLine":10,"oldLine":1,"step":10,"keep":65535}}',
-		"100,90,15,9000": '{"_key":"stop","reason":"renumLines","priority":85,"paras":{"command":"renum","stream":0,"line":0,"newLine":100,"oldLine":90,"step":15,"keep":9000}}',
-		"1,1,1,1": '{"_key":"stop","reason":"renumLines","priority":85,"paras":{"command":"renum","stream":0,"line":0,"newLine":1,"oldLine":1,"step":1,"keep":1}}',
-		"65535,65535,65535,65535": '{"_key":"stop","reason":"renumLines","priority":85,"paras":{"command":"renum","stream":0,"line":0,"newLine":65535,"oldLine":65535,"step":65535,"keep":65535}}',
+		"": '{"_key":"stop","reason":"renumLines","priority":85,"paras":{"command":"renum","stream":0,"line":0,"newLine":10,"oldLine":1,"step":10,"endLine":65535}}',
+		"10 ": '{"_key":"stop","reason":"renumLines","priority":85,"paras":{"command":"renum","stream":0,"line":0,"newLine":10,"oldLine":1,"step":10,"endLine":65535}}',
+		"100,90,15,9000": '{"_key":"stop","reason":"renumLines","priority":85,"paras":{"command":"renum","stream":0,"line":0,"newLine":100,"oldLine":90,"step":15,"endLine":9000}}',
+		"1,1,1,1": '{"_key":"stop","reason":"renumLines","priority":85,"paras":{"command":"renum","stream":0,"line":0,"newLine":1,"oldLine":1,"step":1,"endLine":1}}',
+		"65535,65535,65535,65535": '{"_key":"stop","reason":"renumLines","priority":85,"paras":{"command":"renum","stream":0,"line":0,"newLine":65535,"oldLine":65535,"step":65535,"endLine":65535}}',
 		'""': 'CpcVm: Type mismatch in 0: RENUM  -- {"_key":"stop","reason":"error","priority":50,"paras":{}}',
 		"-1": 'CpcVm: Improper argument in 0: RENUM -1 -- {"_key":"stop","reason":"error","priority":50,"paras":{}}',
 		"0 ": 'CpcVm: Improper argument in 0: RENUM 0 -- {"_key":"stop","reason":"error","priority":50,"paras":{}}',
@@ -1416,7 +1416,8 @@ const allTests: AllTestsType = {
 		"1,1,0": 'CpcVm: Improper argument in 0: RENUM 0 -- {"_key":"stop","reason":"error","priority":50,"paras":{}}',
 		"1,1,65536": 'CpcVm: Overflow in 0: RENUM 65536 -- {"_key":"stop","reason":"error","priority":50,"paras":{}}',
 		"1,1,1,0": 'CpcVm: Improper argument in 0: RENUM 0 -- {"_key":"stop","reason":"error","priority":50,"paras":{}}',
-		"1,1,1,65536": 'CpcVm: Overflow in 0: RENUM 65536 -- {"_key":"stop","reason":"error","priority":50,"paras":{}}'
+		"1,1,1,65536": 'CpcVm: Overflow in 0: RENUM 65536 -- {"_key":"stop","reason":"error","priority":50,"paras":{}}',
+		"1,2,1,1": 'CpcVm: Improper argument in 0: RENUM 1 -- {"_key":"stop","reason":"error","priority":50,"paras":{}}'
 	},
 	restore: {
 		"123 ": "",

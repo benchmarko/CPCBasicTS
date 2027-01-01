@@ -377,12 +377,10 @@ export class Controller0 implements IRuntimeController {
 		}
 
 		if (plan.status === "loaded" && exampleEntry) {
-			this.core.getModel().setProperty(ModelPropID.example, example);
 			const fnExampleLoaded = this.createFnExampleLoaded(example, url, inFile);
 
 			fnExampleLoaded("", example, true);
 		} else if (plan.status === "fetch" && exampleEntry) { // need to load
-			this.core.getModel().setProperty(ModelPropID.example, example);
 			this.getLoadScript()(url, this.createFnExampleLoaded(example, url, inFile), this.createFnExampleError(example, url, inFile), example);
 		} else { // keep original example in this error case
 			if (example !== "") { // only if not empty
@@ -490,7 +488,7 @@ export class Controller0 implements IRuntimeController {
 		this.runtime.renumProgram(
 			this.getInputText(),
 			paras,
-			(source, newLine, oldLine, step, keep) => this.runtime.basicFormatter.renumber(source, newLine, oldLine, step, keep),
+			(source, newLine, oldLine, step, endLine) => this.runtime.basicFormatter.renumber(source, newLine, oldLine, step, endLine),
 			(source) => { this.setInputText(source, true); },
 			(error) => {
 				Utils.console.warn(error);
@@ -790,7 +788,8 @@ export class Controller0 implements IRuntimeController {
 		if (this.vm.pos(stream) > 1) {
 			this.vm.print(stream, "\r\n");
 		}
-		this.vm.print(stream, "renum\r\n");
+		const optionList = options.endLine === 65535 ? Object.values(options).slice(0, -1) : Object.values(options);
+		this.vm.print(stream, `renum ${optionList.join(",")}\r\n`);
 		this.startMainLoop();
 	}
 

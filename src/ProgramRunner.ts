@@ -113,11 +113,11 @@ export class ProgramRunner {
 		vm: Pick<CpcVm, "vmGoto" | "vmStop">,
 		source: string,
 		paras: VmLineRenumParas,
-		renumber: (source: string, newLine: number, oldLine: number, step: number, keep: number) => IOutput,
+		renumber: (source: string, newLine: number, oldLine: number, step: number, endLine: number) => IOutput,
 		setSource: (source: string) => void,
 		onError: (error: Error) => void
 	): IOutput {
-		const output = renumber(source, paras.newLine || 10, paras.oldLine || 1, paras.step || 10, paras.keep || 65535);
+		const output = renumber(source, paras.newLine || 10, paras.oldLine || 1, paras.step || 10, paras.endLine || 65535);
 		if (output.error) {
 			onError(output.error);
 		} else {
