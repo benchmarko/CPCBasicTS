@@ -5,6 +5,7 @@ import type { IController } from "./UiInterfaces";
 import { View, type SelectOptionElement } from "./View";
 import type { ExecutionState } from "../ExecutionState";
 import { ExecutionControls } from "./ExecutionControls";
+import { diagnosticToCodeMirror } from "./BasicHelp";
 
 export class UiController {
 	private readonly commonEventHandler: CommonEventHandler;
@@ -34,7 +35,16 @@ export class UiController {
 		this.executionControls.update(state);
 	}
 
+	clearDiagnostics(): void {
+		this.view.setAreaDiagnostics(ViewID.inputText, []);
+	}
+
 	onDiagnostic(diagnostic: Diagnostic): void {
+		this.clearDiagnostics();
+		const editor = this.view.getAreaEditor(ViewID.inputText);
+		if (editor) {
+			this.view.setAreaDiagnostics(ViewID.inputText, diagnosticToCodeMirror(editor.getView(), diagnostic));
+		}
 		if (diagnostic.selectSource && diagnostic.pos !== undefined) {
 			const length = diagnostic.len || (diagnostic.value !== undefined ? String(diagnostic.value).length : 0);
 			this.view.setAreaSelection(ViewID.inputText, diagnostic.pos, diagnostic.pos + length);
@@ -42,6 +52,7 @@ export class UiController {
 	}
 
 	onProgramEdited(): void {
+		this.view.setAreaDiagnostics(ViewID.inputText, []);
 		this.executionControls.programEdited();
 	}
 

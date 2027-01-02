@@ -1,6 +1,7 @@
 import { basicSetup } from "codemirror";
 import { Annotation, EditorState, type Extension } from "@codemirror/state";
 import { closeSearchPanel, openSearchPanel, search, searchPanelOpen } from "@codemirror/search";
+import { lintGutter, setDiagnostics, type Diagnostic } from "@codemirror/lint";
 import { EditorView, placeholder } from "@codemirror/view";
 
 const programmaticChange = Annotation.define<boolean>();
@@ -9,6 +10,8 @@ export interface EditorOptions {
 	parent: HTMLElement;
 	language: Extension;
 	placeholder?: string;
+	extensions?: Extension[];
+	lint?: boolean;
 	onChange: (isProgrammatic: boolean) => void;
 }
 
@@ -25,6 +28,8 @@ export class Editor {
 					search({ top: true }),
 					basicSetup,
 					options.language,
+					...(options.lint ? [lintGutter()] : []),
+					...(options.extensions || []),
 					...(options.placeholder ? [placeholder(options.placeholder)] : []),
 					EditorView.updateListener.of((update) => {
 						if (update.docChanged) {
@@ -53,6 +58,14 @@ export class Editor {
 
 	setOnChange(onChange: (isProgrammatic: boolean) => void): void {
 		this.onChange = onChange;
+	}
+
+	setDiagnostics(diagnostics: Diagnostic[]): void {
+		this.view.dispatch(setDiagnostics(this.view.state, diagnostics));
+	}
+
+	getView(): EditorView {
+		return this.view;
 	}
 
 	setSelection(from: number, to: number): void {

@@ -8,6 +8,8 @@ import { UiUtils } from "./UiUtils";
 import { javascript } from "@codemirror/lang-javascript";
 import { basicLanguage } from "./BasicLanguage";
 import { Editor } from "./Editor";
+import type { Diagnostic } from "@codemirror/lint";
+import { basicHover } from "./BasicHelp";
 
 export interface SelectOptionElement { // similar to HtmlOptionElement
 	value: string,
@@ -101,6 +103,8 @@ export class View {
 			this.areaEditors.set(ViewID.inputText, new Editor({
 				parent: View.getElementById1(ViewID.inputText),
 				language: basicLanguage(),
+				extensions: [basicHover],
+				lint: true,
 				onChange: () => undefined
 			}));
 			this.areaEditors.set(ViewID.outputText, new Editor({
@@ -120,6 +124,15 @@ export class View {
 		}
 		editor.setOnChange(handler);
 		return this;
+	}
+
+	setAreaDiagnostics(id: ViewID, diagnostics: Diagnostic[]): this {
+		this.areaEditors.get(id)?.setDiagnostics(diagnostics);
+		return this;
+	}
+
+	getAreaEditor(id: ViewID): Editor | undefined {
+		return this.areaEditors.get(id);
 	}
 
 	refreshAreaEditor(id: ViewID): this {

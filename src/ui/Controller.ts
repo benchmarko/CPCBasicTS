@@ -223,6 +223,11 @@ export class Controller implements IController {
 		if (model.getAllProperties().dragElements) {
 			this.fnDragElementsActive(true);
 		}
+		this.view.setEditorChangeHandler(ViewID.inputText, (isProgrammatic) => {
+			if (!isProgrammatic) {
+				this.uiController.onProgramEdited();
+			}
+		});
 		this.view.setEditorChangeHandler(ViewID.outputText, (isProgrammatic) => {
 			if (!isProgrammatic) {
 				this.setOutputText(this.view.getAreaValue(ViewID.outputText));
@@ -932,10 +937,13 @@ export class Controller implements IController {
 	}
 
 	private fnParseAndStart(clearVariables: boolean, clearBeforeRun: boolean): void {
-		this.runtime.compileAndStartProgram({
+		const output = this.runtime.compileAndStartProgram({
 			clearVariables,
 			clearBeforeRun
 		});
+		if (!output.error) {
+			this.uiController.clearDiagnostics();
+		}
 	}
 
 	fnPretty(): void {
@@ -2230,7 +2238,12 @@ export class Controller implements IController {
 		fileSave: this.fnFileSave,
 		"new": this.fnNew,
 		run: this.fnRun,
-		parse: () => this.runtime.parseProgram(),
+		parse: () => {
+			const output = this.runtime.parseProgram();
+			if (!output.error) {
+				this.uiController.clearDiagnostics();
+			}
+		},
 		parseRun: this.fnParseRun,
 		reset: this.fnReset
 	};
