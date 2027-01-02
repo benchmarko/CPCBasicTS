@@ -380,13 +380,15 @@ The [test overview](https://benchmarko.github.io/CPCBasicTS/test/index.html) lin
 
 - [Das Scheider CPC Systembuch](https://k1.spdns.de/Vintage/Schneider%20CPC/Das%20Scheider%20CPC%20Systembuch.pdf) - German, excellent information
 
+- [Locomotive BASIC](https://de.wikipedia.org/wiki/Locomotive_BASIC) - Wikipedia
+
 - [Locomotive BASIC](https://www.cpcwiki.eu/index.php/Locomotive_BASIC) - Description of the CPC Basic Dialect
 
 - [Disassembly of Locomotive BASIC v1.1](http://cpctech.cpc-live.com/docs/basic.asm) - If you do not have the ROM listing at hand
 
-- [Amstrad-CPC-BASIC-Source](https://github.com/Bread80/Amstrad-CPC-BASIC-Source)
+- [Amstrad CPC BASIC Source](https://github.com/Bread80/Amstrad-CPC-BASIC-Source)
 
-[CPC6128-Firmware-Source](https://github.com/Bread80/CPC6128-Firmware-Source)
+- [CPC6128 Firmware Source](https://github.com/Bread80/CPC6128-Firmware-Source)
 
 - [The story of Amstrad’s amazing CPC 464](https://www.theregister.co.uk/2014/02/12/archaeologic_amstrad_cpc_464/)
 

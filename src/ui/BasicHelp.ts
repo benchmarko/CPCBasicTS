@@ -5,6 +5,75 @@ import { keywordDocs } from "./keywordDocs";
 
 const wordRegex = /\|[A-Za-z][A-Za-z0-9]*|[A-Za-z][A-Za-z0-9.]*\$?|\?/g;
 
+function isDataItemRange(text: string, segmentStart: number, segmentEnd: number, offset: number): boolean {
+	if (offset < segmentStart || offset > segmentEnd) {
+		return false;
+	}
+	const segment = text.slice(segmentStart, segmentEnd);
+	const dataMatch = /(?:^|\s)(?:\d+\s+)?DATA\b/i.exec(segment);
+	if (!dataMatch) {
+		return false;
+	}
+	const dataIndex = segment.toUpperCase().indexOf("DATA", dataMatch.index);
+	return offset >= segmentStart + dataIndex + 4;
+}
+
+function isInDataItem(text: string, offset: number): boolean {
+	let segmentStart = 0;
+	let inString = false;
+	for (let i = 0; i <= text.length; i += 1) {
+		const ch = text[i];
+		if (ch === '"') {
+			inString = !inString;
+		}
+		if ((ch === ":" && !inString) || i === text.length) {
+			if (isDataItemRange(text, segmentStart, i, offset)) {
+				return true;
+			}
+			segmentStart = i + 1;
+		}
+	}
+	return false;
+}
+
+function isInRemComment(text: string, offset: number): boolean {
+	let segmentStart = 0;
+	let inString = false;
+	let inRemComment = false;
+	for (let i = 0; i <= text.length; i += 1) {
+		const ch = text[i];
+		if (ch === '"') {
+			inString = !inString;
+		}
+		if ((ch === ":" && !inString) || i === text.length) {
+			if (offset >= segmentStart && offset <= i) {
+				if (inRemComment) {
+					return true;
+				}
+				const remStart = getRemCommentStart(text, segmentStart, i);
+				if (remStart !== -1 && offset >= remStart + 3) {
+					return true;
+				}
+			}
+			if (offset > i) {
+				inRemComment = getRemCommentStart(text, segmentStart, i) !== -1;
+			}
+			segmentStart = i + 1;
+		}
+	}
+	return false;
+}
+
+function getRemCommentStart(text: string, segmentStart: number, segmentEnd: number): number {
+	const segment = text.slice(segmentStart, segmentEnd);
+	const dataMatch = /(?:^|\s)(?:\d+\s+)?DATA\b/i.exec(segment);
+	if (dataMatch) {
+		return -1;
+	}
+	const remMatch = /(^|[\s:])REM\b/i.exec(segment);
+	return remMatch ? segmentStart + remMatch.index + remMatch[1].length : -1;
+}
+
 export function getBasicHoverTooltip(view: EditorView, pos: number) {
 	const line = view.state.doc.lineAt(pos);
 	const offset = pos - line.from;
@@ -17,9 +86,11 @@ export function getBasicHoverTooltip(view: EditorView, pos: number) {
 	if (beforeWithoutStrings.includes("'")) {
 		return null;
 	}
-	const remMatch = /(^|[\s:])REM\b/i.exec(withoutStrings);
-	const remStart = remMatch ? remMatch.index + remMatch[1].length : -1;
-	if (remStart !== -1 && offset >= remStart + 3) {
+	if (isInDataItem(line.text, offset)) {
+		return null;
+	}
+
+	if (isInRemComment(line.text, offset)) {
 		return null;
 	}
 

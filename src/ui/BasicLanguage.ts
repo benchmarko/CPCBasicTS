@@ -2,6 +2,7 @@ import { StreamLanguage, type StreamParser, type StringStream } from "@codemirro
 
 interface BasicState {
 	inString: boolean;
+	inData: boolean;
 }
 
 const keywords = new Set([
@@ -39,7 +40,7 @@ function tokenNumber(stream: StringStream): string {
 	return "number";
 }
 
-function tokenIdentifier(stream: StringStream, ch: string): string {
+function tokenIdentifier(stream: StringStream, state: BasicState, ch: string): string {
 	if ((ch === "F" || ch === "f") && (stream.eat("N") || stream.eat("n"))) {
 		return "keyword";
 	}
@@ -47,8 +48,17 @@ function tokenIdentifier(stream: StringStream, ch: string): string {
 	stream.eat("$");
 	const word = stream.current().toUpperCase();
 	if (word === "REM") {
+		if (state.inData) {
+			return "string";
+		}
 		stream.skipToEnd();
 		return "comment";
+	}
+	if (state.inData) {
+		return "string";
+	}
+	if (word === "DATA") {
+		state.inData = true;
 	}
 	return keywords.has(word) ? "keyword" : "variable";
 }
@@ -70,6 +80,9 @@ function tokenBasic(stream: StringStream, state: BasicState): string | null {
 		return tokenString(stream, state);
 	}
 	if ("[](),:;".includes(ch)) {
+		if (ch === ":") {
+			state.inData = false;
+		}
 		return null;
 	}
 	if (ch === "&") {
@@ -92,14 +105,17 @@ function tokenBasic(stream: StringStream, state: BasicState): string | null {
 		return stream.match(/^[A-Za-z][A-Za-z0-9.]*/) ? "keyword" : null;
 	}
 	if (/[A-Za-z0-9_]/.test(ch)) {
-		return tokenIdentifier(stream, ch);
+		return tokenIdentifier(stream, state, ch);
 	}
 	return null;
 }
 
 const basicParser: StreamParser<BasicState> = {
-	startState: () => ({ inString: false }),
+	startState: () => ({ inString: false, inData: false }),
 	token: (stream, state) => {
+		if (stream.sol()) {
+			state.inData = false;
+		}
 		if (state.inString && stream.sol()) {
 			const firstChar = stream.peek();
 			if (firstChar && /\d/.test(firstChar)) {
