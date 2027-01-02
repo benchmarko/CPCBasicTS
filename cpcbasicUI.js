@@ -30059,7 +30059,7 @@
 	  "AND": { "usage": "expression AND expression", "text": "Logical and bitwise AND operator." },
 	  "ASC": { "usage": "ASC(string)", "text": "Returns the ASCII code of the first character." },
 	  "ATN": { "usage": "ATN(number)", "text": "Returns the arctangent of number." },
-	  "AUTO": { "usage": "AUTO [line][,increment]", "text": "Accepted by CPCBasicTS but line generation is not implemented." },
+	  "AUTO": { "usage": "AUTO [line][,increment]", "text": "Starts automatic line entry, beginning at line (default 10) and incrementing by the optional increment (default 10)." },
 	  "BIN$": { "usage": "BIN$(number[,width])", "text": "Converts a number to binary text." },
 	  "BORDER": { "usage": "BORDER colour[,secondColour]", "text": "Sets the border colour, optionally blinking with a second colour." },
 	  "BREAK": { "usage": "ON BREAK CONT|GOSUB|STOP", "text": "Defines behavior for an interrupt break." },
@@ -37661,6 +37661,9 @@
 	      fileSave: this.fnFileSave,
 	      "new": this.fnNew,
 	      run: this.fnRun,
+	      auto: () => {
+	        this.startAuto();
+	      },
 	      parse: () => {
 	        const output = this.runtime.parseProgram();
 	        if (!output.error) {
@@ -38659,6 +38662,18 @@
 	  }
 	  fnDirectInput() {
 	    const directInput = this.runtime.readDirectInput(), { input, stream } = directInput;
+	    if (directInput.isAutoExit) {
+	      this.runtime.enterDirectMode(this.fnDirectInputHandler, false);
+	      this.fnWaitInput();
+	      this.updateResultText();
+	      return false;
+	    }
+	    if (input === "" && this.runtime.getAutoMode().active) {
+	      this.runtime.continueAutoMode(this.fnDirectInputHandler);
+	      this.fnWaitInput();
+	      this.updateResultText();
+	      return false;
+	    }
 	    if (input !== "") {
 	      const inputText = this.getInputText();
 	      if (directInput.isProgramLine) {
@@ -38677,6 +38692,16 @@
 	            this.uiController.onProgramEdited();
 	          }
 	        );
+	        this.updateResultText();
+	        if (this.runtime.getAutoMode().active) {
+	          this.runtime.continueAutoMode(this.fnDirectInputHandler);
+	          this.fnWaitInput();
+	        }
+	        return false;
+	      }
+	      if (directInput.isAutoExit) {
+	        this.runtime.enterDirectMode(this.fnDirectInputHandler);
+	        this.fnWaitInput();
 	        this.updateResultText();
 	        return false;
 	      }
@@ -38741,6 +38766,10 @@
 	      this.removeKeyBoardHandler();
 	    });
 	    this.startMainLoop();
+	  }
+	  startAuto() {
+	    this.runtime.enterAutoMode(this.fnDirectInputHandler);
+	    this.fnWaitInput();
 	  }
 	  startRenum(options) {
 	    const stream = 0;

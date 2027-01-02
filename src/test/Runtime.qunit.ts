@@ -38,6 +38,81 @@ function captureConsoleLogs<T>(run: () => T): { result: T, logs: unknown[][] } {
 }
 
 QUnit.module("Runtime", function () {
+	QUnit.test("AUTO generates line numbers and ignores blank lines", function (assert) {
+		const runtime = new Runtime({
+			canvas: { } as ICanvasVm,
+			keyboard: { getKeyFromBuffer: () => "" } as unknown as IKeyboard,
+			sound: {} as ISound,
+			randomMode: "cpc",
+			arrayBounds: false,
+			basicVersion: "1.1",
+			trace: false,
+			implicitLines: false,
+			integerOverflow: false,
+			prettyLowercaseVars: false,
+			onClickKey: () => undefined,
+			outputError: () => undefined,
+			logger: Utils.console,
+			programHost: {
+				getSource: () => "",
+				prepareCompileOutput: (output) => output.text
+			},
+			handlers: {},
+			getInitialDelay: () => 0,
+			setTimeout: () => undefined,
+			onExit: () => undefined,
+			onUnknownReason: () => undefined,
+			onMemoryError: () => undefined
+		});
+
+		runtime.vm.auto(100, 10);
+		assert.deepEqual(runtime.vm.getAutoMode(), { line: 100, increment: 10, active: true });
+
+		runtime.vm.vmStop("direct", 0, true, {
+			command: "direct", stream: 0, line: 100, input: "PRINT 1", message: "100",
+			fnInputCallback: () => true
+		});
+		const generated = runtime.readDirectInput();
+		assert.strictEqual(generated.input, "100 PRINT 1");
+		assert.strictEqual(generated.isProgramLine, true);
+		assert.strictEqual(runtime.vm.getAutoMode().line, 110);
+
+		runtime.vm.vmStop("direct", 0, true, {
+			command: "direct", stream: 0, line: 110, input: "130 PRINT 2", message: "110",
+			fnInputCallback: () => true
+		});
+		const explicit = runtime.readDirectInput();
+		assert.strictEqual(explicit.input, "130 PRINT 2");
+		assert.strictEqual(explicit.isProgramLine, true);
+		assert.strictEqual(runtime.vm.getAutoMode().line, 140);
+
+		runtime.vm.vmStop("direct", 0, true, {
+			command: "direct", stream: 0, line: 140, input: "", message: "140",
+			fnInputCallback: () => true
+		});
+		const blank = runtime.readDirectInput();
+		assert.strictEqual(blank.input, "");
+		assert.strictEqual(blank.isProgramLine, false);
+		assert.strictEqual(runtime.vm.getAutoMode().active, true);
+		assert.strictEqual(runtime.vm.getAutoMode().line, 150);
+
+		runtime.vm.vmStop("direct", 0, true, {
+			command: "direct", stream: 0, line: 150, input: "150 ", message: "150 ",
+			fnInputCallback: () => true
+		});
+		let escapedOutput = "";
+		runtime.vm.print = (_stream, text) => {
+			if (typeof text === "string") {
+				escapedOutput += text;
+			}
+		};
+		runtime.handleEscape({ clearInput: () => undefined } as unknown as IKeyboard);
+		const exited = runtime.readDirectInput();
+		assert.strictEqual(exited.isAutoExit, true);
+		assert.strictEqual(runtime.vm.getAutoMode().active, false);
+		assert.strictEqual(escapedOutput, "*Break*\r\nReady\r\n");
+	});
+
 	QUnit.test("shared runtime services use the injected host devices", function (assert) {
 		let canvasFlushCount = 0;
 		const canvas = {

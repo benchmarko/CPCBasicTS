@@ -8121,6 +8121,9 @@
 	    this.errorResumeLine = 0;
 	    this.breakGosubLine = 0;
 	    this.breakResumeLine = 0;
+	    this.autoLine = 10;
+	    this.autoIncrement = 10;
+	    this.autoActive = false;
 	    this.outBuffer = "";
 	    this.errorCode = 0;
 	    // last error code (Err)
@@ -8241,6 +8244,9 @@
 	    this.errorResumeLine = 0;
 	    this.breakGosubLine = 0;
 	    this.breakResumeLine = 0;
+	    this.autoActive = false;
+	    this.autoLine = 10;
+	    this.autoIncrement = 10;
 	    this.inputValues.length = 0;
 	    this.vmResetInFileHandling();
 	    this.vmResetControlBuffer();
@@ -8979,7 +8985,43 @@
 	  auto(line, increment) {
 	    line = line === void 0 ? 10 : this.vmLineInRange(line, "AUTO");
 	    increment = increment === void 0 ? 10 : this.vmLineInRange(increment, "AUTO");
-	    this.vmNotImplemented("AUTO " + line + "," + increment);
+	    if (increment < 1) {
+	      throw this.vmComposeError(Error(), 5, "AUTO increment " + increment);
+	    }
+	    this.autoLine = line;
+	    this.autoIncrement = increment;
+	    this.autoActive = true;
+	    this.vmStop("auto", 95, true);
+	  }
+	  getAutoMode() {
+	    return { line: this.autoLine, increment: this.autoIncrement, active: this.autoActive };
+	  }
+	  exitAutoMode() {
+	    if (!this.autoActive) {
+	      return false;
+	    }
+	    this.autoActive = false;
+	    return true;
+	  }
+	  consumeAutoInput(input) {
+	    const trimmed = input.trim();
+	    if (!this.autoActive) {
+	      return { input: trimmed, exit: false };
+	    }
+	    const explicit = /^([+-]?\d+)(?:\s+(.*))?$/.exec(trimmed);
+	    if (explicit) {
+	      const line2 = this.vmLineInRange(Number(explicit[1]), "AUTO");
+	      const rest = explicit[2];
+	      this.autoLine = this.vmLineInRange(line2 + this.autoIncrement, "AUTO");
+	      return { input: rest === void 0 ? "" : trimmed, exit: false };
+	    }
+	    if (trimmed === "") {
+	      this.autoLine = this.vmLineInRange(this.autoLine + this.autoIncrement, "AUTO");
+	      return { input: "", exit: false };
+	    }
+	    const line = this.autoLine;
+	    this.autoLine = this.vmLineInRange(line + this.autoIncrement, "AUTO");
+	    return { input: line + " " + trimmed, exit: false };
 	  }
 	  bin$(n, pad) {
 	    n = this.vmRound2Complement(n, "BIN$");
@@ -9242,6 +9284,9 @@
 	    this.vmSetStartLine(0);
 	    this.breakGosubLine = 0;
 	    this.breakResumeLine = 0;
+	    this.autoActive = false;
+	    this.autoLine = 10;
+	    this.autoIncrement = 10;
 	    this.errorGotoLine = 0;
 	    this.errorResumeLine = 0;
 	    this.gosubStack.length = 0;
@@ -11727,6 +11772,8 @@
 	  // OPENOUT, SAVE
 	  "new": 90,
 	  // NEW, remove program, variables
+	  auto: 95,
+	  // AUTO line entry mode
 	  run: 95,
 	  parse: 95,
 	  // set in controller
@@ -12076,14 +12123,16 @@
 	    setStartLine(startLine);
 	    startMainLoop();
 	  }
-	  static enterDirectMode(vm, onInput) {
+	  static enterDirectMode(vm, onInput, printReady = true) {
 	    const stream = 0, message = "Ready\r\n";
 	    vm.tagoff(stream);
 	    vm.vmResetControlBuffer();
-	    if (vm.pos(stream) > 1) {
-	      vm.print(stream, "\r\n");
+	    if (printReady) {
+	      if (vm.pos(stream) > 1) {
+	        vm.print(stream, "\r\n");
+	      }
+	      vm.print(stream, message);
 	    }
-	    vm.print(stream, message);
 	    vm.cursor(stream, 1, 1);
 	    vm.vmStop("direct", 0, true, {
 	      command: "direct",
@@ -12091,6 +12140,21 @@
 	      message,
 	      fnInputCallback: onInput,
 	      input: "",
+	      line: vm.line
+	    });
+	  }
+	  static enterAutoMode(vm, onInput, line) {
+	    const stream = 0, message = String(line) + " ";
+	    vm.tagoff(stream);
+	    vm.vmResetControlBuffer();
+	    vm.print(stream, message);
+	    vm.cursor(stream, 1);
+	    vm.vmStop("direct", 0, true, {
+	      command: "direct",
+	      stream,
+	      message,
+	      fnInputCallback: onInput,
+	      input: message,
 	      line: vm.line
 	    });
 	  }
@@ -12925,8 +12989,19 @@
 	    this.finishInput(stop.reason, actions.startMainLoop, actions.continueExecution);
 	    return { status: "submitted" };
 	  }
-	  enterDirectMode(onInput) {
-	    ProgramRunner.enterDirectMode(this.vm, onInput);
+	  enterDirectMode(onInput, printReady = true) {
+	    ProgramRunner.enterDirectMode(this.vm, onInput, printReady);
+	  }
+	  enterAutoMode(onInput) {
+	    const auto = this.vm.getAutoMode();
+	    ProgramRunner.enterAutoMode(this.vm, onInput, auto.line);
+	  }
+	  getAutoMode() {
+	    return this.vm.getAutoMode();
+	  }
+	  continueAutoMode(onInput) {
+	    const auto = this.vm.getAutoMode();
+	    ProgramRunner.enterAutoMode(this.vm, onInput, auto.line);
 	  }
 	  resetSuspendedState() {
 	    this.suspendedState.reset();
@@ -12993,6 +13068,16 @@
 	    this.suspendedState.save(this.vm.vmGetStopObject());
 	  }
 	  handleEscape(keyboard) {
+	    const stop = this.vm.vmGetStopObject();
+	    if (stop.reason === "direct" && this.vm.getAutoMode().active) {
+	      this.vm.exitAutoMode();
+	      const paras = stop.paras;
+	      paras.input = "";
+	      paras.autoExit = true;
+	      this.vm.print(0, "*Break*\r\nReady\r\n");
+	      keyboard.clearInput();
+	      return "input";
+	    }
 	    return this.suspendedState.escape(this.vm, keyboard);
 	  }
 	  restoreForContinue(beforeRestore) {
@@ -13058,16 +13143,36 @@
 	    return this.codeGeneratorJs.generateDirect(input, source, this.variables);
 	  }
 	  readDirectInput() {
-	    const inputParas = this.vm.vmGetStopObject().paras, input = inputParas.input.trim();
+	    const inputParas = this.vm.vmGetStopObject().paras, autoExit = Boolean(inputParas.autoExit), input = inputParas.input.trim();
 	    inputParas.input = "";
+	    inputParas.autoExit = false;
+	    if (autoExit) {
+	      return {
+	        input: "",
+	        stream: inputParas.stream,
+	        message: inputParas.message,
+	        isProgramLine: false,
+	        isAutoExit: true
+	      };
+	    }
 	    if (input !== "") {
 	      this.vm.cursor(inputParas.stream, 0);
 	    }
+	    const auto = this.vm.consumeAutoInput(input);
+	    if (auto.exit) {
+	      return {
+	        input: "",
+	        stream: inputParas.stream,
+	        message: inputParas.message,
+	        isProgramLine: false,
+	        isAutoExit: true
+	      };
+	    }
 	    return {
-	      input,
+	      input: auto.input,
 	      stream: inputParas.stream,
 	      message: inputParas.message,
-	      isProgramLine: input !== "" && !Number.isNaN(BasicFormatter.parseLineNumber(input))
+	      isProgramLine: auto.input !== "" && !Number.isNaN(BasicFormatter.parseLineNumber(auto.input))
 	    };
 	  }
 	  executeDirectCommand(input, source, line, stream, inputMessage, actions) {
@@ -13268,6 +13373,9 @@
 	      fileSave: this.fnFileSave,
 	      "new": this.fnNew,
 	      run: this.fnRun,
+	      auto: () => {
+	        this.startAuto();
+	      },
 	      parse: () => this.runtime.parseProgram(),
 	      parseRun: this.fnParseRun,
 	      reset: this.fnReset
@@ -13812,6 +13920,18 @@
 	  }
 	  fnDirectInput() {
 	    const directInput = this.runtime.readDirectInput(), { input, stream } = directInput;
+	    if (directInput.isAutoExit) {
+	      this.runtime.enterDirectMode(this.fnDirectInputHandler, false);
+	      this.fnWaitInput();
+	      this.updateResultText();
+	      return false;
+	    }
+	    if (input === "" && this.runtime.getAutoMode().active) {
+	      this.runtime.continueAutoMode(this.fnDirectInputHandler);
+	      this.fnWaitInput();
+	      this.updateResultText();
+	      return false;
+	    }
 	    if (input !== "") {
 	      const inputText = this.getInputText();
 	      if (directInput.isProgramLine) {
@@ -13827,6 +13947,16 @@
 	            this.setInputText(source, true);
 	          }
 	        );
+	        this.updateResultText();
+	        if (this.runtime.getAutoMode().active) {
+	          this.runtime.continueAutoMode(this.fnDirectInputHandler);
+	          this.fnWaitInput();
+	        }
+	        return false;
+	      }
+	      if (directInput.isAutoExit) {
+	        this.runtime.enterDirectMode(this.fnDirectInputHandler);
+	        this.fnWaitInput();
 	        this.updateResultText();
 	        return false;
 	      }
@@ -13886,6 +14016,10 @@
 	  startParse() {
 	    this.runtime.beginControl("parse");
 	    this.startMainLoop();
+	  }
+	  startAuto() {
+	    this.runtime.enterAutoMode(this.fnDirectInputHandler);
+	    this.fnWaitInput();
 	  }
 	  startRenum(options = {}) {
 	    const stream = 0;

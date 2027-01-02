@@ -360,15 +360,17 @@ export class ProgramRunner {
 		startMainLoop();
 	}
 
-	static enterDirectMode(vm: Pick<CpcVm, "line" | "tagoff" | "vmResetControlBuffer" | "pos" | "print" | "cursor" | "vmStop">, onInput: () => boolean): void {
+	static enterDirectMode(vm: Pick<CpcVm, "line" | "tagoff" | "vmResetControlBuffer" | "pos" | "print" | "cursor" | "vmStop">, onInput: () => boolean, printReady = true): void {
 		const stream = 0,
 			message = "Ready\r\n";
 		vm.tagoff(stream);
 		vm.vmResetControlBuffer();
-		if (vm.pos(stream) > 1) {
-			vm.print(stream, "\r\n");
+		if (printReady) {
+			if (vm.pos(stream) > 1) {
+				vm.print(stream, "\r\n");
+			}
+			vm.print(stream, message);
 		}
-		vm.print(stream, message);
 		vm.cursor(stream, 1, 1);
 		vm.vmStop("direct", 0, true, {
 			command: "direct",
@@ -376,6 +378,23 @@ export class ProgramRunner {
 			message,
 			fnInputCallback: onInput,
 			input: "",
+			line: vm.line
+		});
+	}
+
+	static enterAutoMode(vm: Pick<CpcVm, "line" | "tagoff" | "vmResetControlBuffer" | "print" | "cursor" | "vmStop">, onInput: () => boolean, line: number): void {
+		const stream = 0,
+			message = String(line) + " ";
+		vm.tagoff(stream);
+		vm.vmResetControlBuffer();
+		vm.print(stream, message);
+		vm.cursor(stream, 1);
+		vm.vmStop("direct", 0, true, {
+			command: "direct",
+			stream,
+			message,
+			fnInputCallback: onInput,
+			input: message,
 			line: vm.line
 		});
 	}

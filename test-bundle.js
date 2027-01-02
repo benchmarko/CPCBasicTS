@@ -26555,7 +26555,7 @@
 	  "AND": { "usage": "expression AND expression", "text": "Logical and bitwise AND operator." },
 	  "ASC": { "usage": "ASC(string)", "text": "Returns the ASCII code of the first character." },
 	  "ATN": { "usage": "ATN(number)", "text": "Returns the arctangent of number." },
-	  "AUTO": { "usage": "AUTO [line][,increment]", "text": "Accepted by CPCBasicTS but line generation is not implemented." },
+	  "AUTO": { "usage": "AUTO [line][,increment]", "text": "Starts automatic line entry, beginning at line (default 10) and incrementing by the optional increment (default 10)." },
 	  "BIN$": { "usage": "BIN$(number[,width])", "text": "Converts a number to binary text." },
 	  "BORDER": { "usage": "BORDER colour[,secondColour]", "text": "Sets the border colour, optionally blinking with a second colour." },
 	  "BREAK": { "usage": "ON BREAK CONT|GOSUB|STOP", "text": "Defines behavior for an interrupt break." },
@@ -27109,7 +27109,7 @@
 	    assert.strictEqual(keywordDocs.CLS?.usage, "CLS[#stream]");
 	    assert.strictEqual(keywordDocs.RENUM?.usage, "RENUM [new][,old][,increment]");
 	    assert.strictEqual(keywordDocs["|RENUM"]?.usage, "|RENUM [new][,old][,increment][,end]");
-	    assert.strictEqual(keywordDocs.AUTO?.text?.includes("not implemented"), true);
+	    assert.strictEqual(keywordDocs.AUTO?.text?.includes("automatic line entry"), true);
 	    assert.strictEqual(keywordDocs.DERR?.text?.includes("0"), true);
 	    assert.strictEqual(keywordDocs.SWAP?.usage, "WINDOW SWAP stream1[,stream2]");
 	    assert.strictEqual(keywordDocs.INPUT?.usage, "INPUT[#stream,][;][prompt;|,]variable[,variable,...]");
@@ -45621,6 +45621,9 @@
 	    this.errorResumeLine = 0;
 	    this.breakGosubLine = 0;
 	    this.breakResumeLine = 0;
+	    this.autoLine = 10;
+	    this.autoIncrement = 10;
+	    this.autoActive = false;
 	    this.outBuffer = "";
 	    this.errorCode = 0;
 	    // last error code (Err)
@@ -45741,6 +45744,9 @@
 	    this.errorResumeLine = 0;
 	    this.breakGosubLine = 0;
 	    this.breakResumeLine = 0;
+	    this.autoActive = false;
+	    this.autoLine = 10;
+	    this.autoIncrement = 10;
 	    this.inputValues.length = 0;
 	    this.vmResetInFileHandling();
 	    this.vmResetControlBuffer();
@@ -46479,7 +46485,43 @@
 	  auto(line, increment) {
 	    line = line === void 0 ? 10 : this.vmLineInRange(line, "AUTO");
 	    increment = increment === void 0 ? 10 : this.vmLineInRange(increment, "AUTO");
-	    this.vmNotImplemented("AUTO " + line + "," + increment);
+	    if (increment < 1) {
+	      throw this.vmComposeError(Error(), 5, "AUTO increment " + increment);
+	    }
+	    this.autoLine = line;
+	    this.autoIncrement = increment;
+	    this.autoActive = true;
+	    this.vmStop("auto", 95, true);
+	  }
+	  getAutoMode() {
+	    return { line: this.autoLine, increment: this.autoIncrement, active: this.autoActive };
+	  }
+	  exitAutoMode() {
+	    if (!this.autoActive) {
+	      return false;
+	    }
+	    this.autoActive = false;
+	    return true;
+	  }
+	  consumeAutoInput(input) {
+	    const trimmed = input.trim();
+	    if (!this.autoActive) {
+	      return { input: trimmed, exit: false };
+	    }
+	    const explicit = /^([+-]?\d+)(?:\s+(.*))?$/.exec(trimmed);
+	    if (explicit) {
+	      const line2 = this.vmLineInRange(Number(explicit[1]), "AUTO");
+	      const rest = explicit[2];
+	      this.autoLine = this.vmLineInRange(line2 + this.autoIncrement, "AUTO");
+	      return { input: rest === void 0 ? "" : trimmed, exit: false };
+	    }
+	    if (trimmed === "") {
+	      this.autoLine = this.vmLineInRange(this.autoLine + this.autoIncrement, "AUTO");
+	      return { input: "", exit: false };
+	    }
+	    const line = this.autoLine;
+	    this.autoLine = this.vmLineInRange(line + this.autoIncrement, "AUTO");
+	    return { input: line + " " + trimmed, exit: false };
 	  }
 	  bin$(n, pad) {
 	    n = this.vmRound2Complement(n, "BIN$");
@@ -46742,6 +46784,9 @@
 	    this.vmSetStartLine(0);
 	    this.breakGosubLine = 0;
 	    this.breakResumeLine = 0;
+	    this.autoActive = false;
+	    this.autoLine = 10;
+	    this.autoIncrement = 10;
 	    this.errorGotoLine = 0;
 	    this.errorResumeLine = 0;
 	    this.gosubStack.length = 0;
@@ -49227,6 +49272,8 @@
 	  // OPENOUT, SAVE
 	  "new": 90,
 	  // NEW, remove program, variables
+	  auto: 95,
+	  // AUTO line entry mode
 	  run: 95,
 	  parse: 95,
 	  // set in controller
@@ -49576,14 +49623,16 @@
 	    setStartLine(startLine);
 	    startMainLoop();
 	  }
-	  static enterDirectMode(vm, onInput) {
+	  static enterDirectMode(vm, onInput, printReady = true) {
 	    const stream = 0, message = "Ready\r\n";
 	    vm.tagoff(stream);
 	    vm.vmResetControlBuffer();
-	    if (vm.pos(stream) > 1) {
-	      vm.print(stream, "\r\n");
+	    if (printReady) {
+	      if (vm.pos(stream) > 1) {
+	        vm.print(stream, "\r\n");
+	      }
+	      vm.print(stream, message);
 	    }
-	    vm.print(stream, message);
 	    vm.cursor(stream, 1, 1);
 	    vm.vmStop("direct", 0, true, {
 	      command: "direct",
@@ -49591,6 +49640,21 @@
 	      message,
 	      fnInputCallback: onInput,
 	      input: "",
+	      line: vm.line
+	    });
+	  }
+	  static enterAutoMode(vm, onInput, line) {
+	    const stream = 0, message = String(line) + " ";
+	    vm.tagoff(stream);
+	    vm.vmResetControlBuffer();
+	    vm.print(stream, message);
+	    vm.cursor(stream, 1);
+	    vm.vmStop("direct", 0, true, {
+	      command: "direct",
+	      stream,
+	      message,
+	      fnInputCallback: onInput,
+	      input: message,
 	      line: vm.line
 	    });
 	  }
@@ -50425,8 +50489,19 @@
 	    this.finishInput(stop.reason, actions.startMainLoop, actions.continueExecution);
 	    return { status: "submitted" };
 	  }
-	  enterDirectMode(onInput) {
-	    ProgramRunner.enterDirectMode(this.vm, onInput);
+	  enterDirectMode(onInput, printReady = true) {
+	    ProgramRunner.enterDirectMode(this.vm, onInput, printReady);
+	  }
+	  enterAutoMode(onInput) {
+	    const auto = this.vm.getAutoMode();
+	    ProgramRunner.enterAutoMode(this.vm, onInput, auto.line);
+	  }
+	  getAutoMode() {
+	    return this.vm.getAutoMode();
+	  }
+	  continueAutoMode(onInput) {
+	    const auto = this.vm.getAutoMode();
+	    ProgramRunner.enterAutoMode(this.vm, onInput, auto.line);
 	  }
 	  resetSuspendedState() {
 	    this.suspendedState.reset();
@@ -50493,6 +50568,16 @@
 	    this.suspendedState.save(this.vm.vmGetStopObject());
 	  }
 	  handleEscape(keyboard) {
+	    const stop = this.vm.vmGetStopObject();
+	    if (stop.reason === "direct" && this.vm.getAutoMode().active) {
+	      this.vm.exitAutoMode();
+	      const paras = stop.paras;
+	      paras.input = "";
+	      paras.autoExit = true;
+	      this.vm.print(0, "*Break*\r\nReady\r\n");
+	      keyboard.clearInput();
+	      return "input";
+	    }
 	    return this.suspendedState.escape(this.vm, keyboard);
 	  }
 	  restoreForContinue(beforeRestore) {
@@ -50558,16 +50643,36 @@
 	    return this.codeGeneratorJs.generateDirect(input, source, this.variables);
 	  }
 	  readDirectInput() {
-	    const inputParas = this.vm.vmGetStopObject().paras, input = inputParas.input.trim();
+	    const inputParas = this.vm.vmGetStopObject().paras, autoExit = Boolean(inputParas.autoExit), input = inputParas.input.trim();
 	    inputParas.input = "";
+	    inputParas.autoExit = false;
+	    if (autoExit) {
+	      return {
+	        input: "",
+	        stream: inputParas.stream,
+	        message: inputParas.message,
+	        isProgramLine: false,
+	        isAutoExit: true
+	      };
+	    }
 	    if (input !== "") {
 	      this.vm.cursor(inputParas.stream, 0);
 	    }
+	    const auto = this.vm.consumeAutoInput(input);
+	    if (auto.exit) {
+	      return {
+	        input: "",
+	        stream: inputParas.stream,
+	        message: inputParas.message,
+	        isProgramLine: false,
+	        isAutoExit: true
+	      };
+	    }
 	    return {
-	      input,
+	      input: auto.input,
 	      stream: inputParas.stream,
 	      message: inputParas.message,
-	      isProgramLine: input !== "" && !Number.isNaN(BasicFormatter.parseLineNumber(input))
+	      isProgramLine: auto.input !== "" && !Number.isNaN(BasicFormatter.parseLineNumber(auto.input))
 	    };
 	  }
 	  executeDirectCommand(input, source, line, stream, inputMessage, actions) {
@@ -54104,6 +54209,9 @@
 	      fileSave: this.fnFileSave,
 	      "new": this.fnNew,
 	      run: this.fnRun,
+	      auto: () => {
+	        this.startAuto();
+	      },
 	      parse: () => {
 	        const output = this.runtime.parseProgram();
 	        if (!output.error) {
@@ -55102,6 +55210,18 @@
 	  }
 	  fnDirectInput() {
 	    const directInput = this.runtime.readDirectInput(), { input, stream } = directInput;
+	    if (directInput.isAutoExit) {
+	      this.runtime.enterDirectMode(this.fnDirectInputHandler, false);
+	      this.fnWaitInput();
+	      this.updateResultText();
+	      return false;
+	    }
+	    if (input === "" && this.runtime.getAutoMode().active) {
+	      this.runtime.continueAutoMode(this.fnDirectInputHandler);
+	      this.fnWaitInput();
+	      this.updateResultText();
+	      return false;
+	    }
 	    if (input !== "") {
 	      const inputText = this.getInputText();
 	      if (directInput.isProgramLine) {
@@ -55120,6 +55240,16 @@
 	            this.uiController.onProgramEdited();
 	          }
 	        );
+	        this.updateResultText();
+	        if (this.runtime.getAutoMode().active) {
+	          this.runtime.continueAutoMode(this.fnDirectInputHandler);
+	          this.fnWaitInput();
+	        }
+	        return false;
+	      }
+	      if (directInput.isAutoExit) {
+	        this.runtime.enterDirectMode(this.fnDirectInputHandler);
+	        this.fnWaitInput();
 	        this.updateResultText();
 	        return false;
 	      }
@@ -55184,6 +55314,10 @@
 	      this.removeKeyBoardHandler();
 	    });
 	    this.startMainLoop();
+	  }
+	  startAuto() {
+	    this.runtime.enterAutoMode(this.fnDirectInputHandler);
+	    this.fnWaitInput();
 	  }
 	  startRenum(options) {
 	    const stream = 0;
@@ -58694,6 +58828,9 @@
 	      fileSave: this.fnFileSave,
 	      "new": this.fnNew,
 	      run: this.fnRun,
+	      auto: () => {
+	        this.startAuto();
+	      },
 	      parse: () => this.runtime.parseProgram(),
 	      parseRun: this.fnParseRun,
 	      reset: this.fnReset
@@ -59238,6 +59375,18 @@
 	  }
 	  fnDirectInput() {
 	    const directInput = this.runtime.readDirectInput(), { input, stream } = directInput;
+	    if (directInput.isAutoExit) {
+	      this.runtime.enterDirectMode(this.fnDirectInputHandler, false);
+	      this.fnWaitInput();
+	      this.updateResultText();
+	      return false;
+	    }
+	    if (input === "" && this.runtime.getAutoMode().active) {
+	      this.runtime.continueAutoMode(this.fnDirectInputHandler);
+	      this.fnWaitInput();
+	      this.updateResultText();
+	      return false;
+	    }
 	    if (input !== "") {
 	      const inputText = this.getInputText();
 	      if (directInput.isProgramLine) {
@@ -59253,6 +59402,16 @@
 	            this.setInputText(source, true);
 	          }
 	        );
+	        this.updateResultText();
+	        if (this.runtime.getAutoMode().active) {
+	          this.runtime.continueAutoMode(this.fnDirectInputHandler);
+	          this.fnWaitInput();
+	        }
+	        return false;
+	      }
+	      if (directInput.isAutoExit) {
+	        this.runtime.enterDirectMode(this.fnDirectInputHandler);
+	        this.fnWaitInput();
 	        this.updateResultText();
 	        return false;
 	      }
@@ -59312,6 +59471,10 @@
 	  startParse() {
 	    this.runtime.beginControl("parse");
 	    this.startMainLoop();
+	  }
+	  startAuto() {
+	    this.runtime.enterAutoMode(this.fnDirectInputHandler);
+	    this.fnWaitInput();
 	  }
 	  startRenum(options = {}) {
 	    const stream = 0;
@@ -60525,12 +60688,12 @@
 	    "1 ": "45"
 	  },
 	  auto: {
-	    "": "",
-	    "20 ": "",
-	    "123,100": "",
-	    "1,1": "",
-	    ",1": "",
-	    "65535,65535": "",
+	    "": '{"_key":"stop","reason":"auto","priority":95,"paras":{}}',
+	    "20 ": '{"_key":"stop","reason":"auto","priority":95,"paras":{}}',
+	    "123,100": '{"_key":"stop","reason":"auto","priority":95,"paras":{}}',
+	    "1,1": '{"_key":"stop","reason":"auto","priority":95,"paras":{}}',
+	    ",1": '{"_key":"stop","reason":"auto","priority":95,"paras":{}}',
+	    "65535,65535": '{"_key":"stop","reason":"auto","priority":95,"paras":{}}',
 	    '""': 'CpcVm: Type mismatch in 0: AUTO  -- {"_key":"stop","reason":"error","priority":50,"paras":{}}',
 	    "-1": 'CpcVm: Improper argument in 0: AUTO -1 -- {"_key":"stop","reason":"error","priority":50,"paras":{}}',
 	    "0 ": 'CpcVm: Improper argument in 0: AUTO 0 -- {"_key":"stop","reason":"error","priority":50,"paras":{}}',
@@ -65948,6 +66111,91 @@
 	  }
 	}
 	QUnit.module("Runtime", function() {
+	  QUnit.test("AUTO generates line numbers and ignores blank lines", function(assert) {
+	    const runtime = new Runtime({
+	      canvas: {},
+	      keyboard: { getKeyFromBuffer: () => "" },
+	      sound: {},
+	      randomMode: "cpc",
+	      arrayBounds: false,
+	      basicVersion: "1.1",
+	      trace: false,
+	      implicitLines: false,
+	      integerOverflow: false,
+	      prettyLowercaseVars: false,
+	      onClickKey: () => void 0,
+	      outputError: () => void 0,
+	      logger: Utils.console,
+	      programHost: {
+	        getSource: () => "",
+	        prepareCompileOutput: (output) => output.text
+	      },
+	      handlers: {},
+	      getInitialDelay: () => 0,
+	      setTimeout: () => void 0,
+	      onExit: () => void 0,
+	      onUnknownReason: () => void 0,
+	      onMemoryError: () => void 0
+	    });
+	    runtime.vm.auto(100, 10);
+	    assert.deepEqual(runtime.vm.getAutoMode(), { line: 100, increment: 10, active: true });
+	    runtime.vm.vmStop("direct", 0, true, {
+	      command: "direct",
+	      stream: 0,
+	      line: 100,
+	      input: "PRINT 1",
+	      message: "100",
+	      fnInputCallback: () => true
+	    });
+	    const generated = runtime.readDirectInput();
+	    assert.strictEqual(generated.input, "100 PRINT 1");
+	    assert.strictEqual(generated.isProgramLine, true);
+	    assert.strictEqual(runtime.vm.getAutoMode().line, 110);
+	    runtime.vm.vmStop("direct", 0, true, {
+	      command: "direct",
+	      stream: 0,
+	      line: 110,
+	      input: "130 PRINT 2",
+	      message: "110",
+	      fnInputCallback: () => true
+	    });
+	    const explicit = runtime.readDirectInput();
+	    assert.strictEqual(explicit.input, "130 PRINT 2");
+	    assert.strictEqual(explicit.isProgramLine, true);
+	    assert.strictEqual(runtime.vm.getAutoMode().line, 140);
+	    runtime.vm.vmStop("direct", 0, true, {
+	      command: "direct",
+	      stream: 0,
+	      line: 140,
+	      input: "",
+	      message: "140",
+	      fnInputCallback: () => true
+	    });
+	    const blank = runtime.readDirectInput();
+	    assert.strictEqual(blank.input, "");
+	    assert.strictEqual(blank.isProgramLine, false);
+	    assert.strictEqual(runtime.vm.getAutoMode().active, true);
+	    assert.strictEqual(runtime.vm.getAutoMode().line, 150);
+	    runtime.vm.vmStop("direct", 0, true, {
+	      command: "direct",
+	      stream: 0,
+	      line: 150,
+	      input: "150 ",
+	      message: "150 ",
+	      fnInputCallback: () => true
+	    });
+	    let escapedOutput = "";
+	    runtime.vm.print = (_stream, text) => {
+	      if (typeof text === "string") {
+	        escapedOutput += text;
+	      }
+	    };
+	    runtime.handleEscape({ clearInput: () => void 0 });
+	    const exited = runtime.readDirectInput();
+	    assert.strictEqual(exited.isAutoExit, true);
+	    assert.strictEqual(runtime.vm.getAutoMode().active, false);
+	    assert.strictEqual(escapedOutput, "*Break*\r\nReady\r\n");
+	  });
 	  QUnit.test("shared runtime services use the injected host devices", function(assert) {
 	    let canvasFlushCount = 0;
 	    const canvas = {

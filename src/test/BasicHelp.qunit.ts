@@ -95,7 +95,7 @@ QUnit.test("ignores keywords inside strings and comments", function (assert) {
 		assert.strictEqual(keywordDocs.CLS?.usage, "CLS[#stream]");
 		assert.strictEqual(keywordDocs.RENUM?.usage, "RENUM [new][,old][,increment]");
 		assert.strictEqual(keywordDocs["|RENUM"]?.usage, "|RENUM [new][,old][,increment][,end]");
-		assert.strictEqual(keywordDocs.AUTO?.text?.includes("not implemented"), true);
+		assert.strictEqual(keywordDocs.AUTO?.text?.includes("automatic line entry"), true);
 		assert.strictEqual(keywordDocs.DERR?.text?.includes("0"), true);
 		assert.strictEqual(keywordDocs.SWAP?.usage, "WINDOW SWAP stream1[,stream2]");
 		assert.strictEqual(keywordDocs.INPUT?.usage, "INPUT[#stream,][;][prompt;|,]variable[,variable,...]");
