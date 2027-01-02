@@ -87,6 +87,7 @@ export interface RuntimeDirectInput {
 	stream: number
 	message: string
 	isProgramLine: boolean
+	isAutoExit?: boolean
 }
 
 export type RuntimeControlReason = "parse" | "run" | "parseRun" | "break" | "reset";
@@ -373,8 +374,22 @@ export class Runtime {
 		return { status: "submitted" };
 	}
 
-	enterDirectMode(onInput: () => boolean): void {
-		ProgramRunner.enterDirectMode(this.vm, onInput);
+	enterDirectMode(onInput: () => boolean, printReady = true): void {
+		ProgramRunner.enterDirectMode(this.vm, onInput, printReady);
+	}
+
+	enterAutoMode(onInput: () => boolean): void {
+		const auto = this.vm.getAutoMode();
+		ProgramRunner.enterAutoMode(this.vm, onInput, auto.line);
+	}
+
+	getAutoMode(): { line: number, increment: number, active: boolean } {
+		return this.vm.getAutoMode();
+	}
+
+	continueAutoMode(onInput: () => boolean): void {
+		const auto = this.vm.getAutoMode();
+		ProgramRunner.enterAutoMode(this.vm, onInput, auto.line);
 	}
 
 	resetSuspendedState(): void {
@@ -459,6 +474,16 @@ export class Runtime {
 	}
 
 	handleEscape(keyboard: IKeyboard): ReturnType<SuspendedState["escape"]> {
+		const stop = this.vm.vmGetStopObject();
+		if (stop.reason === "direct" && this.vm.getAutoMode().active) {
+			this.vm.exitAutoMode();
+			const paras = stop.paras as VmInputParas;
+			paras.input = "";
+			paras.autoExit = true;
+			this.vm.print(0, "*Break*\r\nReady\r\n");
+			keyboard.clearInput();
+			return "input";
+		}
 		return this.suspendedState.escape(this.vm, keyboard);
 	}
 
@@ -555,16 +580,37 @@ export class Runtime {
 
 	readDirectInput(): RuntimeDirectInput {
 		const inputParas = this.vm.vmGetStopObject().paras as VmInputParas,
+			autoExit = Boolean(inputParas.autoExit),
 			input = inputParas.input.trim();
 		inputParas.input = "";
+		inputParas.autoExit = false;
+		if (autoExit) {
+			return {
+				input: "",
+				stream: inputParas.stream,
+				message: inputParas.message,
+				isProgramLine: false,
+				isAutoExit: true
+			};
+		}
 		if (input !== "") {
 			this.vm.cursor(inputParas.stream, 0);
 		}
+		const auto = this.vm.consumeAutoInput(input);
+		if (auto.exit) {
+			return {
+				input: "",
+				stream: inputParas.stream,
+				message: inputParas.message,
+				isProgramLine: false,
+				isAutoExit: true
+			};
+		}
 		return {
-			input,
+			input: auto.input,
 			stream: inputParas.stream,
 			message: inputParas.message,
-			isProgramLine: input !== "" && !Number.isNaN(BasicFormatter.parseLineNumber(input))
+			isProgramLine: auto.input !== "" && !Number.isNaN(BasicFormatter.parseLineNumber(auto.input))
 		};
 	}
 

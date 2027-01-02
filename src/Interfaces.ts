@@ -186,6 +186,7 @@ export interface VmInputParas extends VmBaseParas {
 	noCRLF?: string
 	types?: string[]
 	fnInputCallback: () => boolean
+	autoExit?: boolean
 }
 
 export type VmStopParas = VmFileParas | VmInputParas | VmLineParas | VmLineRenumParas

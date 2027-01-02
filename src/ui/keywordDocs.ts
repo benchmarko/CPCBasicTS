@@ -7,7 +7,7 @@ export const keywordDocs: Partial<Record<string, {
 	"AND": { "usage": "expression AND expression", "text": "Logical and bitwise AND operator." },
 	"ASC": { "usage": "ASC(string)", "text": "Returns the ASCII code of the first character." },
 	"ATN": { "usage": "ATN(number)", "text": "Returns the arctangent of number." },
-	"AUTO": { "usage": "AUTO [line][,increment]", "text": "Accepted by CPCBasicTS but line generation is not implemented." },
+	"AUTO": { "usage": "AUTO [line][,increment]", "text": "Starts automatic line entry, beginning at line (default 10) and incrementing by the optional increment (default 10)." },
 	"BIN$": { "usage": "BIN$(number[,width])", "text": "Converts a number to binary text." },
 	"BORDER": { "usage": "BORDER colour[,secondColour]", "text": "Sets the border colour, optionally blinking with a second colour." },
 	"BREAK": { "usage": "ON BREAK CONT|GOSUB|STOP", "text": "Defines behavior for an interrupt break." },

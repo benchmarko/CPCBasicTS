@@ -1246,6 +1246,18 @@ export class Controller implements IController {
 	private fnDirectInput() {
 		const directInput = this.runtime.readDirectInput(),
 			{ input, stream } = directInput;
+		if (directInput.isAutoExit) {
+			this.runtime.enterDirectMode(this.fnDirectInputHandler, false);
+			this.fnWaitInput();
+			this.updateResultText();
+			return false;
+		}
+		if (input === "" && this.runtime.getAutoMode().active) {
+			this.runtime.continueAutoMode(this.fnDirectInputHandler);
+			this.fnWaitInput();
+			this.updateResultText();
+			return false;
+		}
 		if (input !== "") { // direct input
 			const inputText = this.getInputText();
 
@@ -1262,7 +1274,17 @@ export class Controller implements IController {
 					() => { this.uiController.onProgramEdited(); }
 				);
 				this.updateResultText();
+				if (this.runtime.getAutoMode().active) {
+					this.runtime.continueAutoMode(this.fnDirectInputHandler);
+					this.fnWaitInput();
+				}
 				return false; // continue direct input
+			}
+			if (directInput.isAutoExit) {
+				this.runtime.enterDirectMode(this.fnDirectInputHandler);
+				this.fnWaitInput();
+				this.updateResultText();
+				return false;
 			}
 
 			if (UiUtils.debug > 0) {
@@ -1337,6 +1359,11 @@ export class Controller implements IController {
 	startParse(): void {
 		this.runtime.beginControl("parse", () => { this.removeKeyBoardHandler(); });
 		this.startMainLoop();
+	}
+
+	startAuto(): void {
+		this.runtime.enterAutoMode(this.fnDirectInputHandler);
+		this.fnWaitInput();
 	}
 
 	startRenum(options?: RenumOptions): void {
@@ -2238,6 +2265,7 @@ export class Controller implements IController {
 		fileSave: this.fnFileSave,
 		"new": this.fnNew,
 		run: this.fnRun,
+		auto: () => { this.startAuto(); },
 		parse: () => {
 			const output = this.runtime.parseProgram();
 			if (!output.error) {

@@ -180,6 +180,9 @@ export class CpcVm implements ICpcVm {
 	private errorResumeLine: string | number = 0;
 	private breakGosubLine = 0;
 	private breakResumeLine = 0;
+	private autoLine = 10;
+	private autoIncrement = 10;
+	private autoActive = false;
 
 	private outBuffer = "";
 
@@ -387,6 +390,7 @@ export class CpcVm implements ICpcVm {
 		fileLoad: 90, // CHAIN, CHAIN MERGE, LOAD, MERGE, OPENIN, RUN
 		fileSave: 90, // OPENOUT, SAVE
 		"new": 90, // NEW, remove program, variables
+		auto: 95, // AUTO line entry mode
 		run: 95,
 		parse: 95, // set in controller
 		parseRun: 95, // parse and run, used in controller
@@ -519,6 +523,9 @@ export class CpcVm implements ICpcVm {
 		this.errorResumeLine = 0;
 		this.breakGosubLine = 0;
 		this.breakResumeLine = 0;
+		this.autoActive = false;
+		this.autoLine = 10;
+		this.autoIncrement = 10;
 
 		this.inputValues.length = 0;
 		this.vmResetInFileHandling();
@@ -1440,8 +1447,46 @@ export class CpcVm implements ICpcVm {
 	auto(line?: number, increment?: number): void {
 		line = line === undefined ? 10 : this.vmLineInRange(line, "AUTO");
 		increment = increment === undefined ? 10 : this.vmLineInRange(increment, "AUTO");
+		if (increment < 1) {
+			throw this.vmComposeError(Error(), 5, "AUTO increment " + increment);
+		}
+		this.autoLine = line;
+		this.autoIncrement = increment;
+		this.autoActive = true;
+		this.vmStop("auto", 95, true);
+	}
 
-		this.vmNotImplemented("AUTO " + line + "," + increment);
+	getAutoMode(): { line: number, increment: number, active: boolean } {
+		return { line: this.autoLine, increment: this.autoIncrement, active: this.autoActive };
+	}
+
+	exitAutoMode(): boolean {
+		if (!this.autoActive) {
+			return false;
+		}
+		this.autoActive = false;
+		return true;
+	}
+
+	consumeAutoInput(input: string): { input: string, exit: boolean } {
+		const trimmed = input.trim();
+		if (!this.autoActive) {
+			return { input: trimmed, exit: false };
+		}
+		const explicit = /^([+-]?\d+)(?:\s+(.*))?$/.exec(trimmed);
+		if (explicit) {
+			const line = this.vmLineInRange(Number(explicit[1]), "AUTO");
+			const rest = explicit[2];
+			this.autoLine = this.vmLineInRange(line + this.autoIncrement, "AUTO");
+			return { input: rest === undefined ? "" : trimmed, exit: false };
+		}
+		if (trimmed === "") {
+			this.autoLine = this.vmLineInRange(this.autoLine + this.autoIncrement, "AUTO");
+			return { input: "", exit: false };
+		}
+		const line = this.autoLine;
+		this.autoLine = this.vmLineInRange(line + this.autoIncrement, "AUTO");
+		return { input: line + " " + trimmed, exit: false };
 	}
 
 	bin$(n: number, pad?: number): string {
@@ -1737,6 +1782,9 @@ export class CpcVm implements ICpcVm {
 		this.vmSetStartLine(0);
 		this.breakGosubLine = 0;
 		this.breakResumeLine = 0;
+		this.autoActive = false;
+		this.autoLine = 10;
+		this.autoIncrement = 10;
 		this.errorGotoLine = 0;
 		this.errorResumeLine = 0;
 		this.gosubStack.length = 0;

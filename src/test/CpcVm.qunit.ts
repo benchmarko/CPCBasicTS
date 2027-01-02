@@ -63,12 +63,12 @@ const allTests: AllTestsType = {
 		"1 ": "45"
 	},
 	auto: {
-		"": "",
-		"20 ": "",
-		"123,100": "",
-		"1,1": "",
-		",1": "",
-		"65535,65535": "",
+		"": '{"_key":"stop","reason":"auto","priority":95,"paras":{}}',
+		"20 ": '{"_key":"stop","reason":"auto","priority":95,"paras":{}}',
+		"123,100": '{"_key":"stop","reason":"auto","priority":95,"paras":{}}',
+		"1,1": '{"_key":"stop","reason":"auto","priority":95,"paras":{}}',
+		",1": '{"_key":"stop","reason":"auto","priority":95,"paras":{}}',
+		"65535,65535": '{"_key":"stop","reason":"auto","priority":95,"paras":{}}',
 		'""': 'CpcVm: Type mismatch in 0: AUTO  -- {"_key":"stop","reason":"error","priority":50,"paras":{}}',
 		"-1": 'CpcVm: Improper argument in 0: AUTO -1 -- {"_key":"stop","reason":"error","priority":50,"paras":{}}',
 		"0 ": 'CpcVm: Improper argument in 0: AUTO 0 -- {"_key":"stop","reason":"error","priority":50,"paras":{}}',

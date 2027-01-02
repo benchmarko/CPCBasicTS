@@ -691,6 +691,18 @@ export class Controller0 implements IRuntimeController {
 	private fnDirectInput() {
 		const directInput = this.runtime.readDirectInput(),
 			{ input, stream } = directInput;
+		if (directInput.isAutoExit) {
+			this.runtime.enterDirectMode(this.fnDirectInputHandler, false);
+			this.fnWaitInput();
+			this.updateResultText();
+			return false;
+		}
+		if (input === "" && this.runtime.getAutoMode().active) {
+			this.runtime.continueAutoMode(this.fnDirectInputHandler);
+			this.fnWaitInput();
+			this.updateResultText();
+			return false;
+		}
 		if (input !== "") { // direct input
 			const inputText = this.getInputText();
 
@@ -706,7 +718,17 @@ export class Controller0 implements IRuntimeController {
 					(source) => { this.setInputText(source, true); }
 				);
 				this.updateResultText();
+				if (this.runtime.getAutoMode().active) {
+					this.runtime.continueAutoMode(this.fnDirectInputHandler);
+					this.fnWaitInput();
+				}
 				return false; // continue direct input
+			}
+			if (directInput.isAutoExit) {
+				this.runtime.enterDirectMode(this.fnDirectInputHandler);
+				this.fnWaitInput();
+				this.updateResultText();
+				return false;
 			}
 
 			if (Utils.debug > 0) {
@@ -778,6 +800,11 @@ export class Controller0 implements IRuntimeController {
 	startParse(): void {
 		this.runtime.beginControl("parse");
 		this.startMainLoop();
+	}
+
+	startAuto(): void {
+		this.runtime.enterAutoMode(this.fnDirectInputHandler);
+		this.fnWaitInput();
 	}
 
 	startRenum(options: RenumOptions = {}): void {
@@ -1018,6 +1045,7 @@ export class Controller0 implements IRuntimeController {
 		fileSave: this.fnFileSave,
 		"new": this.fnNew,
 		run: this.fnRun,
+		auto: () => { this.startAuto(); },
 		parse: () => this.runtime.parseProgram(),
 		parseRun: this.fnParseRun,
 		reset: this.fnReset
