@@ -37,4 +37,21 @@ QUnit.module("BasicLanguage", function () {
 		assert.strictEqual(getStyleAt(source, source.indexOf("|BASIC")), "keyword");
 		assert.strictEqual(getStyleAt(source, source.indexOf("ignored")), "comment");
 	});
+
+	QUnit.test("unquoted DATA items are strings rather than executable keywords", function (assert) {
+		const source = "1800 DATA REM,PRINT,42:DATA \"rr\"";
+		assert.strictEqual(getStyleAt(source, source.indexOf("DATA")), "keyword");
+		assert.strictEqual(getStyleAt(source, source.indexOf("REM")), "string");
+		assert.strictEqual(getStyleAt(source, source.indexOf("PRINT")), "string");
+		assert.strictEqual(getStyleAt(source, source.indexOf("42")), "number");
+		assert.strictEqual(getStyleAt(source, source.lastIndexOf("DATA")), "keyword");
+		assert.strictEqual(getStyleAt(source, source.indexOf("rr")), "string");
+	});
+
+	QUnit.test("text after REM and a colon stays a comment", function (assert) {
+		const source = '2000 REM:Data "rr2"';
+		assert.strictEqual(getStyleAt(source, source.indexOf("REM")), "comment");
+		assert.strictEqual(getStyleAt(source, source.indexOf("Data")), "comment");
+		assert.strictEqual(getStyleAt(source, source.indexOf("rr2")), "comment");
+	});
 });

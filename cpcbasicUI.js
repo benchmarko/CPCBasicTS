@@ -26305,7 +26305,7 @@
 	  }
 	  return "number";
 	}
-	function tokenIdentifier(stream, ch) {
+	function tokenIdentifier(stream, state, ch) {
 	  if ((ch === "F" || ch === "f") && (stream.eat("N") || stream.eat("n"))) {
 	    return "keyword";
 	  }
@@ -26313,8 +26313,17 @@
 	  stream.eat("$");
 	  const word = stream.current().toUpperCase();
 	  if (word === "REM") {
+	    if (state.inData) {
+	      return "string";
+	    }
 	    stream.skipToEnd();
 	    return "comment";
+	  }
+	  if (state.inData) {
+	    return "string";
+	  }
+	  if (word === "DATA") {
+	    state.inData = true;
 	  }
 	  return keywords.has(word) ? "keyword" : "variable";
 	}
@@ -26335,6 +26344,9 @@
 	    return tokenString(stream, state);
 	  }
 	  if ("[](),:;".includes(ch)) {
+	    if (ch === ":") {
+	      state.inData = false;
+	    }
 	    return null;
 	  }
 	  if (ch === "&") {
@@ -26357,13 +26369,16 @@
 	    return stream.match(/^[A-Za-z][A-Za-z0-9.]*/) ? "keyword" : null;
 	  }
 	  if (/[A-Za-z0-9_]/.test(ch)) {
-	    return tokenIdentifier(stream, ch);
+	    return tokenIdentifier(stream, state, ch);
 	  }
 	  return null;
 	}
 	const basicParser = {
-	  startState: () => ({ inString: false }),
+	  startState: () => ({ inString: false, inData: false }),
 	  token: (stream, state) => {
+	    if (stream.sol()) {
+	      state.inData = false;
+	    }
 	    if (state.inString && stream.sol()) {
 	      const firstChar = stream.peek();
 	      if (firstChar && /\d/.test(firstChar)) {
@@ -30044,14 +30059,14 @@
 	  "AND": { "usage": "expression AND expression", "text": "Logical and bitwise AND operator." },
 	  "ASC": { "usage": "ASC(string)", "text": "Returns the ASCII code of the first character." },
 	  "ATN": { "usage": "ATN(number)", "text": "Returns the arctangent of number." },
-	  "AUTO": { "usage": "AUTO [start][,increment]", "text": "Automatically generates line numbers." },
+	  "AUTO": { "usage": "AUTO [line][,increment]", "text": "Accepted by CPCBasicTS but line generation is not implemented." },
 	  "BIN$": { "usage": "BIN$(number[,width])", "text": "Converts a number to binary text." },
-	  "BORDER": { "usage": "BORDER [paper][,border]", "text": "Sets the border color." },
+	  "BORDER": { "usage": "BORDER colour[,secondColour]", "text": "Sets the border colour, optionally blinking with a second colour." },
 	  "BREAK": { "usage": "ON BREAK CONT|GOSUB|STOP", "text": "Defines behavior for an interrupt break." },
 	  "CALL": { "usage": "CALL address[,parameter,...]", "text": "Calls a machine-code routine." },
 	  "CAT": { "usage": "CAT", "text": "Lists files on the current storage device." },
-	  "CHAIN": { "usage": 'CHAIN "file"', "text": "Loads and runs another BASIC program." },
-	  "CHAIN MERGE": { "usage": 'CHAIN MERGE "file"[,line][,DELETE range]', "text": "Loads and merges another BASIC program." },
+	  "CHAIN": { "usage": 'CHAIN "file"[,line][,DELETE first[-last]]', "text": "Loads and starts another BASIC program, optionally selecting a line or deleting a line range." },
+	  "CHAIN MERGE": { "usage": 'CHAIN MERGE "file"[,line][,DELETE first[-last]]', "text": "Loads and merges another BASIC program, optionally deleting an existing line range first." },
 	  "CHR$": { "usage": "CHR$(number)", "text": "Returns the character for an ASCII code." },
 	  "CINT": { "usage": "CINT(number)", "text": "Converts a number to an integer." },
 	  "CLEAR": { "usage": "CLEAR", "text": "Clears variables and program state." },
@@ -30059,12 +30074,12 @@
 	  "CLG": { "usage": "CLG [ink]", "text": "Clears the graphics window." },
 	  "CLOSEIN": { "usage": "CLOSEIN", "text": "Closes the input file stream." },
 	  "CLOSEOUT": { "usage": "CLOSEOUT", "text": "Closes the output file stream." },
-	  "CLS": { "usage": "CLS", "text": "Clears the screen." },
+	  "CLS": { "usage": "CLS[#stream]", "text": "Clears the selected text window; stream defaults to 0." },
 	  "CONT": { "usage": "CONT", "text": "Continues after STOP or a breakpoint." },
 	  "COPYCHR$": { "usage": "COPYCHR$(#stream)", "text": "Copies the character at the current cursor position." },
 	  "COS": { "usage": "COS(number)", "text": "Returns the cosine of number in the current angle mode." },
 	  "CREAL": { "usage": "CREAL(number)", "text": "Converts or validates a real-number value." },
-	  "CURSOR": { "usage": "CURSOR [system][,user]", "text": "Controls the system and user cursor switches." },
+	  "CURSOR": { "usage": "CURSOR[#stream][,cursorOn][,cursorEnabled]", "text": "Controls the text cursor and optional system/user cursor switches." },
 	  "DATA": { "usage": "DATA value[,value,...]", "text": "Defines values read by READ." },
 	  "DEC$": { "usage": "DEC$(number,format)", "text": "Formats a number as decimal text." },
 	  "DEF": { "usage": "DEF FNname(arguments)=expression", "text": "Defines a user function." },
@@ -30074,17 +30089,15 @@
 	  "DEFSTR": { "usage": "DEFSTR letter[-letter][,...]", "text": "Makes variables beginning with the listed letters strings." },
 	  "DEG": { "usage": "DEG", "text": "Makes trigonometric functions use degrees." },
 	  "DELETE": { "usage": "DELETE [first][-last]", "text": "Deletes BASIC program lines." },
-	  "DERR": { "usage": "DERR", "text": "Returns the last disk error code." },
+	  "DERR": { "usage": "DERR", "text": "Disk error code function; currently returns 0 in CPCBasicTS." },
 	  "DI": { "usage": "DI", "text": "Disables interrupts." },
 	  "DIM": { "usage": "DIM array(dim1[,dim2,...])", "text": "Declares an array." },
-	  "DRAW": { "usage": "DRAW x,y", "text": "Draws a line to a graphics position." },
-	  "DRAWR": { "usage": "DRAWR dx,dy[,ink[,mode]]", "text": "Draws a line relative to the graphics cursor." },
+	  "DRAW": { "usage": "DRAW x,y[,ink[,mode]]", "text": "Draws a line to a graphics position, optionally setting ink and logical mode." },
+	  "DRAWR": { "usage": "DRAWR dx,dy[,ink[,mode]]", "text": "Draws a line relative to the graphics cursor, optionally setting ink and logical mode." },
 	  "EDIT": { "usage": "EDIT line", "text": "Edits a program line." },
 	  "EI": { "usage": "EI", "text": "Enables interrupts." },
 	  "ELSE": { "usage": "IF expression THEN ... ELSE ...", "text": "Alternative part of an IF statement." },
 	  "END": { "usage": "END", "text": "Ends program execution." },
-	  "END IF": { "usage": "END IF", "text": "Ends a block IF." },
-	  "ENDIF": { "usage": "END IF", "text": "Ends a block IF." },
 	  "ENT": { "usage": "ENT envelope[,sections...]", "text": "Defines a tone envelope." },
 	  "ENV": { "usage": "ENV envelope[,sections...]", "text": "Defines a volume envelope." },
 	  "EOF": { "usage": "EOF", "text": "Tests whether the end of an input stream is reached." },
@@ -30109,11 +30122,11 @@
 	  "HEX$": { "usage": "HEX$(number[,width])", "text": "Converts a number to hexadecimal text." },
 	  "HIMEM": { "usage": "HIMEM", "text": "Returns the top of available BASIC memory." },
 	  "IF": { "usage": "IF expression THEN statement", "text": "Conditionally executes BASIC statements." },
-	  "INK": { "usage": "INK pen,color", "text": "Sets an ink to a palette color." },
+	  "INK": { "usage": "INK pen,colour[,secondColour]", "text": "Sets an ink palette entry, optionally adding a blinking second colour." },
 	  "INKEY": { "usage": "INKEY(key)", "text": "Tests a keyboard key." },
 	  "INKEY$": { "usage": "INKEY$", "text": "Returns the next character from the keyboard buffer." },
 	  "INP": { "usage": "INP(port)", "text": "Reads a byte from an I/O port." },
-	  "INPUT": { "usage": "INPUT [prompt;] variable[,variable,...]", "text": "Reads values entered by the user." },
+	  "INPUT": { "usage": "INPUT[#stream,][;][prompt;|,]variable[,variable,...]", "text": "Reads values from the keyboard or a stream. Stream #9 reads an open file." },
 	  "INSTR": { "usage": "INSTR([start,]searched,searchedFor)", "text": "Returns the position of a string inside another string." },
 	  "INT": { "usage": "INT(number)", "text": "Returns the integer part of number." },
 	  "JOY": { "usage": "JOY(number)", "text": "Reads joystick state." },
@@ -30123,10 +30136,10 @@
 	  "LEN": { "usage": "LEN(string)", "text": "Returns the length of a string." },
 	  "LET": { "usage": "LET variable=expression", "text": "Assigns a value to a variable." },
 	  "LINE": { "usage": "LINE INPUT [prompt;] variable", "text": "Reads a complete line of text." },
-	  "LINE INPUT": { "usage": "LINE INPUT [prompt;] variable", "text": "Reads a complete line of text." },
-	  "LIST": { "usage": "LIST [start][-end]", "text": "Lists the program." },
+	  "LINE INPUT": { "usage": "LINE INPUT[#stream,][;][prompt;|,]variable", "text": "Reads a complete line from the keyboard or stream #9." },
+	  "LIST": { "usage": "LIST [first[-last]][,#stream]", "text": "Lists a program line range to the selected stream." },
 	  "LOAD": { "usage": 'LOAD "file"', "text": "Loads a program or binary file." },
-	  "LOCATE": { "usage": "LOCATE x,y", "text": "Moves the text cursor." },
+	  "LOCATE": { "usage": "LOCATE[#stream,]x,y", "text": "Moves the text cursor in the selected stream." },
 	  "LOG": { "usage": "LOG(number)", "text": "Returns the natural logarithm of number." },
 	  "LOG10": { "usage": "LOG10(number)", "text": "Returns the base-10 logarithm of number." },
 	  "LOWER$": { "usage": "LOWER$(string)", "text": "Converts a string to lowercase." },
@@ -30138,8 +30151,8 @@
 	  "MIN": { "usage": "MIN(number[,number,...])", "text": "Returns the least numeric or string argument." },
 	  "MOD": { "usage": "dividend MOD divisor", "text": "Returns the remainder of integer division." },
 	  "MODE": { "usage": "MODE number", "text": "Changes the screen mode." },
-	  "MOVE": { "usage": "MOVE x,y", "text": "Moves the graphics cursor." },
-	  "MOVER": { "usage": "MOVER dx,dy[,ink[,mode]]", "text": "Moves the graphics cursor by a relative offset." },
+	  "MOVE": { "usage": "MOVE x,y[,ink[,mode]]", "text": "Moves the graphics cursor, optionally setting ink and logical mode." },
+	  "MOVER": { "usage": "MOVER dx,dy[,ink[,mode]]", "text": "Moves the graphics cursor by a relative offset, optionally setting ink and logical mode." },
 	  "NEW": { "usage": "NEW", "text": "Clears the current BASIC program and variables." },
 	  "NEXT": { "usage": "NEXT [variable[,variable,...]]", "text": "Ends a FOR loop." },
 	  "NOT": { "usage": "NOT expression", "text": "Logical and bitwise NOT operator." },
@@ -30154,17 +30167,17 @@
 	  "OPENIN": { "usage": 'OPENIN "file"', "text": "Opens a file for input." },
 	  "OPENOUT": { "usage": 'OPENOUT "file"', "text": "Opens a file for output." },
 	  "OR": { "usage": "expression OR expression", "text": "Logical and bitwise OR operator." },
-	  "ORIGIN": { "usage": "ORIGIN x,y", "text": "Sets the graphics origin." },
+	  "ORIGIN": { "usage": "ORIGIN x,y[,left,right,top,bottom]", "text": "Sets the graphics origin and optionally defines the graphics window." },
 	  "OUT": { "usage": "OUT port,value", "text": "Writes a byte to an I/O port." },
-	  "PAPER": { "usage": "PAPER number", "text": "Sets the text background color." },
+	  "PAPER": { "usage": "PAPER[#stream,]colour", "text": "Sets the text background colour in the selected stream." },
 	  "PEEK": { "usage": "PEEK(address)", "text": "Reads a byte from memory." },
-	  "PEN": { "usage": "PEN number", "text": "Sets the text foreground color." },
+	  "PEN": { "usage": "PEN[#stream,][ink][,mode]", "text": "Sets the text foreground ink and optional mode in the selected stream." },
 	  "PI": { "usage": "PI", "text": "Returns the value of pi." },
-	  "PLOT": { "usage": "PLOT x,y[,pen]", "text": "Plots a graphics point." },
-	  "PLOTR": { "usage": "PLOTR dx,dy[,ink[,mode]]", "text": "Plots a point at an offset from the graphics cursor." },
+	  "PLOT": { "usage": "PLOT x,y[,ink[,mode]]", "text": "Plots a graphics point, optionally setting ink and logical mode." },
+	  "PLOTR": { "usage": "PLOTR dx,dy[,ink[,mode]]", "text": "Plots a point at an offset from the graphics cursor, optionally setting ink and logical mode." },
 	  "POKE": { "usage": "POKE address,value", "text": "Writes a byte to memory." },
 	  "POS": { "usage": "POS(#stream)", "text": "Returns the current horizontal text position, starting at 1." },
-	  "PRINT": { "usage": "PRINT [expression][;,...]", "text": "Outputs text or values." },
+	  "PRINT": { "usage": "PRINT[#stream,][expression][;,...]", "text": "Outputs text or values to the selected stream." },
 	  "RAD": { "usage": "RAD", "text": "Makes trigonometric functions use radians." },
 	  "RANDOMIZE": { "usage": "RANDOMIZE [seed]", "text": "Seeds the random number generator." },
 	  "READ": { "usage": "READ variable[,variable,...]", "text": "Reads values from DATA statements." },
@@ -30173,30 +30186,30 @@
 	  "REMAIN": { "usage": "REMAIN(timer)", "text": "Returns the remaining time for a timer." },
 	  "RENUM": { "usage": "RENUM [new][,old][,increment]", "text": "Renumbers BASIC program lines." },
 	  "RESTORE": { "usage": "RESTORE [line]", "text": "Resets the DATA pointer." },
-	  "RESUME": { "usage": "RESUME [line]", "text": "Resumes execution after an error." },
+	  "RESUME": { "usage": "RESUME [line] | RESUME NEXT", "text": "Resumes execution after an error at the same line, a specified line, or the next line." },
 	  "RESUME NEXT": { "usage": "RESUME NEXT", "text": "Resumes at the statement following the error." },
 	  "RETURN": { "usage": "RETURN", "text": "Returns from a subroutine." },
 	  "RIGHT$": { "usage": "RIGHT$(string,length)", "text": "Returns characters from the right of a string." },
 	  "RND": { "usage": "RND[(number)]", "text": "Returns a random number." },
 	  "ROUND": { "usage": "ROUND(number[,decimals])", "text": "Rounds a number to a specified precision." },
-	  "RUN": { "usage": "RUN [line]", "text": "Starts the BASIC program." },
-	  "SAVE": { "usage": 'SAVE "file"', "text": "Saves a program or binary file." },
+	  "RUN": { "usage": 'RUN [line] | RUN "file"', "text": "Starts the current BASIC program or loads and runs a file." },
+	  "SAVE": { "usage": 'SAVE "file"[,fileType][,start,length,entry]', "text": "Saves a BASIC or binary file; the binary parameters are start, length, and entry address." },
 	  "SGN": { "usage": "SGN(number)", "text": "Returns the sign of number." },
 	  "SIN": { "usage": "SIN(number)", "text": "Returns the sine of number." },
-	  "SOUND": { "usage": "SOUND channel,status,period[,duration,...]", "text": "Starts or stops a sound channel." },
+	  "SOUND": { "usage": "SOUND channel,period[,duration[,volume[,volumeEnvelope[,toneEnvelope[,noise]]]]]", "text": "Controls sound channel status and output parameters." },
 	  "SPACE$": { "usage": "SPACE$(number)", "text": "Returns a string containing spaces." },
 	  "SPC": { "usage": "SPC(number)", "text": "Outputs number spaces." },
 	  "SPEED": { "usage": "SPEED INK ink,repeat | SPEED KEY start,repeat | SPEED WRITE value", "text": "Controls ink, keyboard, or tape-write speed." },
 	  "SPEED INK": { "usage": "SPEED INK period1,period2", "text": "Sets border-ink switching speed." },
 	  "SPEED KEY": { "usage": "SPEED KEY start,repeat", "text": "Sets keyboard repeat timing." },
-	  "SPEED WRITE": { "usage": "SPEED WRITE value", "text": "Sets cassette write speed." },
+	  "SPEED WRITE": { "usage": "SPEED WRITE value", "text": "Cassette write speed setting; not implemented in CPCBasicTS." },
 	  "SQ": { "usage": "SQ(channel)", "text": "Returns the state of a sound queue." },
 	  "SQR": { "usage": "SQR(number)", "text": "Returns the square root of number." },
 	  "STEP": { "usage": "FOR ... STEP increment", "text": "Sets a FOR loop increment." },
 	  "STOP": { "usage": "STOP", "text": "Stops program execution." },
 	  "STR$": { "usage": "STR$(number)", "text": "Converts a number to text." },
 	  "STRING$": { "usage": "STRING$(length,character)", "text": "Repeats a character to create a string." },
-	  "SWAP": { "usage": "SWAP variable,variable", "text": "Exchanges the values of two variables." },
+	  "SWAP": { "usage": "WINDOW SWAP stream1[,stream2]", "text": "SWAP is implemented as WINDOW SWAP; exchanges window stream settings." },
 	  "SYMBOL": { "usage": "SYMBOL character,row[,row,...]", "text": "Defines a user character." },
 	  "SYMBOL AFTER": { "usage": "SYMBOL AFTER character", "text": "Selects the next available user character code." },
 	  "TAB": { "usage": "TAB(number)", "text": "Moves output to a tab position." },
@@ -30220,7 +30233,7 @@
 	  "WHILE": { "usage": "WHILE expression", "text": "Starts a while loop." },
 	  "WHILE WEND": { "usage": "WHILE expression ... WEND", "text": "Repeats while a condition is true." },
 	  "WIDTH": { "usage": "WIDTH number", "text": "Sets the text line width." },
-	  "WINDOW": { "usage": "WINDOW x1,y1,x2,y2", "text": "Defines a text window." },
+	  "WINDOW": { "usage": "WINDOW[#stream,]left,right,top,bottom", "text": "Defines a text window and optional stream." },
 	  "WINDOW SWAP": { "usage": "WINDOW SWAP stream1[,stream2]", "text": "Swaps text-window stream settings." },
 	  "WRITE": { "usage": "WRITE[#stream,] expression[,;...]", "text": "Writes values as quoted or separated text." },
 	  "XOR": { "usage": "expression XOR expression", "text": "Logical and bitwise exclusive-OR operator." },
@@ -30239,7 +30252,7 @@
 	  "|ERA": { "usage": "|ERA mask", "text": "Erases matching files." },
 	  "|MODE": { "usage": "|MODE mode", "text": "Changes the screen mode." },
 	  "|REN": { "usage": "|REN newName,oldName", "text": "Renames a file." },
-	  "|RENUM": { "usage": "|RENUM [new][,old][,increment]", "text": "Renumbers the current BASIC program." },
+	  "|RENUM": { "usage": "|RENUM [new][,old][,increment][,end]", "text": "CPCBasicTS extension; renumbers existing lines from old through end." },
 	  "|TAPE": { "usage": "|TAPE", "text": "Selects the cassette device." },
 	  "|TAPE.IN": { "usage": "|TAPE.IN", "text": "Selects cassette input." },
 	  "|TAPE.OUT": { "usage": "|TAPE.OUT", "text": "Selects cassette output." },
@@ -30247,6 +30260,71 @@
 	};
 
 	const wordRegex = /\|[A-Za-z][A-Za-z0-9]*|[A-Za-z][A-Za-z0-9.]*\$?|\?/g;
+	function isDataItemRange(text, segmentStart, segmentEnd, offset) {
+	  if (offset < segmentStart || offset > segmentEnd) {
+	    return false;
+	  }
+	  const segment = text.slice(segmentStart, segmentEnd);
+	  const dataMatch = /(?:^|\s)(?:\d+\s+)?DATA\b/i.exec(segment);
+	  if (!dataMatch) {
+	    return false;
+	  }
+	  const dataIndex = segment.toUpperCase().indexOf("DATA", dataMatch.index);
+	  return offset >= segmentStart + dataIndex + 4;
+	}
+	function isInDataItem(text, offset) {
+	  let segmentStart = 0;
+	  let inString = false;
+	  for (let i = 0; i <= text.length; i += 1) {
+	    const ch = text[i];
+	    if (ch === '"') {
+	      inString = !inString;
+	    }
+	    if (ch === ":" && !inString || i === text.length) {
+	      if (isDataItemRange(text, segmentStart, i, offset)) {
+	        return true;
+	      }
+	      segmentStart = i + 1;
+	    }
+	  }
+	  return false;
+	}
+	function isInRemComment(text, offset) {
+	  let segmentStart = 0;
+	  let inString = false;
+	  let inRemComment = false;
+	  for (let i = 0; i <= text.length; i += 1) {
+	    const ch = text[i];
+	    if (ch === '"') {
+	      inString = !inString;
+	    }
+	    if (ch === ":" && !inString || i === text.length) {
+	      if (offset >= segmentStart && offset <= i) {
+	        if (inRemComment) {
+	          return true;
+	        }
+	        const remStart = getRemCommentStart(text, segmentStart, i);
+	        if (remStart !== -1 && offset >= remStart + 3) {
+	          return true;
+	        }
+	      }
+	      if (offset > i) {
+	        inRemComment = getRemCommentStart(text, segmentStart, i) !== -1;
+	      }
+	      segmentStart = i + 1;
+	    }
+	  }
+	  return false;
+	}
+	function getRemCommentStart(text, segmentStart, segmentEnd) {
+	  const segment = text.slice(segmentStart, segmentEnd);
+	  const dataMatch = /(?:^|\s)(?:\d+\s+)?DATA\b/i.exec(segment);
+	  if (dataMatch) {
+	    return -1;
+	  }
+	  const remMatch = /(^|[\s:])REM\b/i.exec(segment);
+	  return remMatch ? segmentStart + remMatch.index + remMatch[1].length : -1;
+	}
 	function getBasicHoverTooltip(view, pos) {
 	  const line = view.state.doc.lineAt(pos);
 	  const offset = pos - line.from;
@@ -30259,9 +30337,10 @@
 	  if (beforeWithoutStrings.includes("'")) {
 	    return null;
 	  }
-	  const remMatch = /(^|[\s:])REM\b/i.exec(withoutStrings);
-	  const remStart = remMatch ? remMatch.index + remMatch[1].length : -1;
-	  if (remStart !== -1 && offset >= remStart + 3) {
+	  if (isInDataItem(line.text, offset)) {
+	    return null;
+	  }
+	  if (isInRemComment(line.text, offset)) {
 	    return null;
 	  }
 	  const words = [...line.text.matchAll(wordRegex)].map((match) => ({

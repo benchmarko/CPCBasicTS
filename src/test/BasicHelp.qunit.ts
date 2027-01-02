@@ -74,6 +74,44 @@ QUnit.test("ignores keywords inside strings and comments", function (assert) {
 		assert.strictEqual(getBasicHoverTooltip(createView("PRINT 1 REM CLEAR"), 16), null);
 	});
 
+	QUnit.test("ignores keyword hover for unquoted DATA items", function (assert) {
+		assert.strictEqual(getBasicHoverTooltip(createView("1800 DATA REM"), 11), null);
+		assert.strictEqual(getBasicHoverTooltip(createView("1800 DATA PRINT"), 13), null);
+		assert.ok(getBasicHoverTooltip(createView("1800 DATA REM"), 6));
+	});
+
+	QUnit.test("allows tooltip on repeated DATA statements", function (assert) {
+		const line = '1800 DATA REM:DATA "rr"';
+		const dataKeyword = line.lastIndexOf("DATA");
+		assert.ok(getBasicHoverTooltip(createView(line), dataKeyword + 2));
+		assert.strictEqual(getBasicHoverTooltip(createView(line), line.indexOf("REM") + 1), null);
+	});
+
+	QUnit.test("documents optional CPCBasicTS parameters", function (assert) {
+		assert.strictEqual(keywordDocs.ORIGIN?.usage, "ORIGIN x,y[,left,right,top,bottom]");
+		assert.strictEqual(keywordDocs.CHAIN?.usage, 'CHAIN "file"[,line][,DELETE first[-last]]');
+		assert.strictEqual(keywordDocs.CHAIN?.usage?.includes("DELETE"), true);
+		assert.strictEqual(keywordDocs["CHAIN MERGE"]?.usage, 'CHAIN MERGE "file"[,line][,DELETE first[-last]]');
+		assert.strictEqual(keywordDocs.CLS?.usage, "CLS[#stream]");
+		assert.strictEqual(keywordDocs.RENUM?.usage, "RENUM [new][,old][,increment]");
+		assert.strictEqual(keywordDocs["|RENUM"]?.usage, "|RENUM [new][,old][,increment][,end]");
+		assert.strictEqual(keywordDocs.AUTO?.text?.includes("not implemented"), true);
+		assert.strictEqual(keywordDocs.DERR?.text?.includes("0"), true);
+		assert.strictEqual(keywordDocs.SWAP?.usage, "WINDOW SWAP stream1[,stream2]");
+		assert.strictEqual(keywordDocs.INPUT?.usage, "INPUT[#stream,][;][prompt;|,]variable[,variable,...]");
+		assert.strictEqual(keywordDocs["LINE INPUT"]?.usage, "LINE INPUT[#stream,][;][prompt;|,]variable");
+		assert.strictEqual(keywordDocs["END IF"], undefined);
+		assert.strictEqual(keywordDocs.ENDIF, undefined);
+	});
+
+	QUnit.test("ignores text after REM across a colon", function (assert) {
+		const line = '2000 REM:Data "rr2"';
+		const remKeyword = line.indexOf("REM");
+		const dataKeyword = line.indexOf("Data");
+		assert.ok(getBasicHoverTooltip(createView(line), remKeyword + 1));
+		assert.strictEqual(getBasicHoverTooltip(createView(line), dataKeyword + 2), null);
+	});
+
 	QUnit.test("converts a source diagnostic to a CodeMirror diagnostic", function (assert) {
 		const diagnostics = diagnosticToCodeMirror(createView("PRINT HELLO"), {
 			name: "BasicParser",
