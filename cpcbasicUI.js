@@ -29223,6 +29223,16 @@
 	    return state.field(lintState, false) ? effects : effects.concat(StateEffect.appendConfig.of(lintExtensions));
 	}
 	/**
+	Returns a transaction spec which updates the current set of
+	diagnostics, and enables the lint extension if if wasn't already
+	active.
+	*/
+	function setDiagnostics(state, diagnostics) {
+	    return {
+	        effects: maybeEnableLint(state, [setDiagnosticsEffect.of(diagnostics)])
+	    };
+	}
+	/**
 	The state effect that updates the set of active diagnostics. Can
 	be useful when writing an extension that needs to track these.
 	*/
@@ -29721,6 +29731,144 @@
 	    }
 	    return sev;
 	}
+	class LintGutterMarker extends GutterMarker {
+	    constructor(diagnostics) {
+	        super();
+	        this.diagnostics = diagnostics;
+	        this.severity = maxSeverity(diagnostics);
+	    }
+	    toDOM(view) {
+	        let elt = document.createElement("div");
+	        elt.className = "cm-lint-marker cm-lint-marker-" + this.severity;
+	        let diagnostics = this.diagnostics;
+	        let diagnosticsFilter = view.state.facet(lintGutterConfig).tooltipFilter;
+	        if (diagnosticsFilter)
+	            diagnostics = diagnosticsFilter(diagnostics, view.state);
+	        if (diagnostics.length)
+	            elt.onmouseover = () => gutterMarkerMouseOver(view, elt, diagnostics);
+	        return elt;
+	    }
+	}
+	function trackHoverOn(view, marker) {
+	    let mousemove = (event) => {
+	        let rect = marker.getBoundingClientRect();
+	        if (event.clientX > rect.left - 10 /* Hover.Margin */ && event.clientX < rect.right + 10 /* Hover.Margin */ &&
+	            event.clientY > rect.top - 10 /* Hover.Margin */ && event.clientY < rect.bottom + 10 /* Hover.Margin */)
+	            return;
+	        for (let target = event.target; target; target = target.parentNode) {
+	            if (target.nodeType == 1 && target.classList.contains("cm-tooltip-lint"))
+	                return;
+	        }
+	        window.removeEventListener("mousemove", mousemove);
+	        if (view.state.field(lintGutterTooltip))
+	            view.dispatch({ effects: setLintGutterTooltip.of(null) });
+	    };
+	    window.addEventListener("mousemove", mousemove);
+	}
+	function gutterMarkerMouseOver(view, marker, diagnostics) {
+	    function hovered() {
+	        let line = view.elementAtHeight(marker.getBoundingClientRect().top + 5 - view.documentTop);
+	        const linePos = view.coordsAtPos(line.from);
+	        if (linePos) {
+	            view.dispatch({ effects: setLintGutterTooltip.of({
+	                    pos: line.from,
+	                    above: false,
+	                    clip: false,
+	                    create() {
+	                        return {
+	                            dom: diagnosticsTooltip(view, diagnostics),
+	                            getCoords: () => marker.getBoundingClientRect()
+	                        };
+	                    }
+	                }) });
+	        }
+	        marker.onmouseout = marker.onmousemove = null;
+	        trackHoverOn(view, marker);
+	    }
+	    let { hoverTime } = view.state.facet(lintGutterConfig);
+	    let hoverTimeout = setTimeout(hovered, hoverTime);
+	    marker.onmouseout = () => {
+	        clearTimeout(hoverTimeout);
+	        marker.onmouseout = marker.onmousemove = null;
+	    };
+	    marker.onmousemove = () => {
+	        clearTimeout(hoverTimeout);
+	        hoverTimeout = setTimeout(hovered, hoverTime);
+	    };
+	}
+	function markersForDiagnostics(doc, diagnostics) {
+	    let byLine = Object.create(null);
+	    for (let diagnostic of diagnostics) {
+	        let line = doc.lineAt(diagnostic.from);
+	        (byLine[line.from] || (byLine[line.from] = [])).push(diagnostic);
+	    }
+	    let markers = [];
+	    for (let line in byLine) {
+	        markers.push(new LintGutterMarker(byLine[line]).range(+line));
+	    }
+	    return RangeSet.of(markers, true);
+	}
+	const lintGutterExtension = /*@__PURE__*/gutter({
+	    class: "cm-gutter-lint",
+	    markers: view => view.state.field(lintGutterMarkers),
+	    widgetMarker: (view, widget, block) => {
+	        let diagnostics = [];
+	        view.state.field(lintGutterMarkers).between(block.from, block.to, (from, to, value) => {
+	            if (from > block.from && from < block.to)
+	                diagnostics.push(...value.diagnostics);
+	        });
+	        return diagnostics.length ? new LintGutterMarker(diagnostics) : null;
+	    }
+	});
+	const lintGutterMarkers = /*@__PURE__*/StateField.define({
+	    create() {
+	        return RangeSet.empty;
+	    },
+	    update(markers, tr) {
+	        markers = markers.map(tr.changes);
+	        let diagnosticFilter = tr.state.facet(lintGutterConfig).markerFilter;
+	        for (let effect of tr.effects) {
+	            if (effect.is(setDiagnosticsEffect)) {
+	                let diagnostics = effect.value;
+	                if (diagnosticFilter)
+	                    diagnostics = diagnosticFilter(diagnostics || [], tr.state);
+	                markers = markersForDiagnostics(tr.state.doc, diagnostics.slice(0));
+	            }
+	        }
+	        return markers;
+	    }
+	});
+	const setLintGutterTooltip = /*@__PURE__*/StateEffect.define();
+	const lintGutterTooltip = /*@__PURE__*/StateField.define({
+	    create() { return null; },
+	    update(tooltip, tr) {
+	        if (tooltip && tr.docChanged)
+	            tooltip = hideTooltip(tr, tooltip) ? null : { ...tooltip, pos: tr.changes.mapPos(tooltip.pos) };
+	        return tr.effects.reduce((t, e) => e.is(setLintGutterTooltip) ? e.value : t, tooltip);
+	    },
+	    provide: field => showTooltip.from(field)
+	});
+	const lintGutterTheme = /*@__PURE__*/EditorView.baseTheme({
+	    ".cm-gutter-lint": {
+	        width: "1.4em",
+	        "& .cm-gutterElement": {
+	            padding: ".2em"
+	        }
+	    },
+	    ".cm-lint-marker": {
+	        width: "1em",
+	        height: "1em"
+	    },
+	    ".cm-lint-marker-info": {
+	        content: /*@__PURE__*/svg(`<path fill="#aaf" stroke="#77e" stroke-width="6" stroke-linejoin="round" d="M5 5L35 5L35 35L5 35Z"/>`)
+	    },
+	    ".cm-lint-marker-warning": {
+	        content: /*@__PURE__*/svg(`<path fill="#fe8" stroke="#fd7" stroke-width="6" stroke-linejoin="round" d="M20 6L37 35L3 35Z"/>`),
+	    },
+	    ".cm-lint-marker-error": {
+	        content: /*@__PURE__*/svg(`<circle cx="20" cy="20" r="15" fill="#f87" stroke="#f43" stroke-width="6"/>`)
+	    },
+	});
 	const lintHover = /*@__PURE__*/hoverTooltip(lintTooltip, { hideOn: hideTooltip });
 	const lintExtensions = [
 	    lintState,
@@ -29733,6 +29881,23 @@
 	    lintHover,
 	    baseTheme
 	];
+	const lintGutterConfig = /*@__PURE__*/Facet.define({
+	    combine(configs) {
+	        return combineConfig(configs, {
+	            hoverTime: 300 /* Hover.Time */,
+	            markerFilter: null,
+	            tooltipFilter: null
+	        });
+	    }
+	});
+	/**
+	Returns an extension that installs a gutter showing markers for
+	each line that has diagnostics, which can be hovered over to see
+	the diagnostics.
+	*/
+	function lintGutter(config = {}) {
+	    return [lintGutterConfig.of(config), lintGutterMarkers, lintGutterExtension, lintGutterTheme, lintGutterTooltip];
+	}
 
 	// (The superfluous function calls around the list of extensions work
 	// around current limitations in tree-shaking software.)
@@ -29813,6 +29978,8 @@
 	          search({ top: true }),
 	          basicSetup,
 	          options.language,
+	          ...options.lint ? [lintGutter()] : [],
+	          ...options.extensions || [],
 	          ...options.placeholder ? [placeholder(options.placeholder)] : [],
 	          EditorView.updateListener.of((update) => {
 	            if (update.docChanged) {
@@ -29839,6 +30006,12 @@
 	  setOnChange(onChange) {
 	    this.onChange = onChange;
 	  }
+	  setDiagnostics(diagnostics) {
+	    this.view.dispatch(setDiagnostics(this.view.state, diagnostics));
+	  }
+	  getView() {
+	    return this.view;
+	  }
 	  setSelection(from, to) {
 	    const length = this.view.state.doc.length;
 	    this.view.dispatch({
@@ -29861,6 +30034,302 @@
 	    }
 	    this.view.focus();
 	  }
+	}
+
+	const keywordDocs = {
+	  "?": { "usage": "? [expression][;,...]", "text": "Short form of PRINT." },
+	  "ABS": { "usage": "ABS(number)", "text": "Returns the absolute value of number." },
+	  "AFTER": { "usage": "AFTER delay[,timer] GOSUB line", "text": "Calls a subroutine once after a delay." },
+	  "AFTER GOSUB": { "usage": "AFTER delay[,timer] GOSUB line", "text": "Calls a subroutine once after a delay." },
+	  "AND": { "usage": "expression AND expression", "text": "Logical and bitwise AND operator." },
+	  "ASC": { "usage": "ASC(string)", "text": "Returns the ASCII code of the first character." },
+	  "ATN": { "usage": "ATN(number)", "text": "Returns the arctangent of number." },
+	  "AUTO": { "usage": "AUTO [start][,increment]", "text": "Automatically generates line numbers." },
+	  "BIN$": { "usage": "BIN$(number[,width])", "text": "Converts a number to binary text." },
+	  "BORDER": { "usage": "BORDER [paper][,border]", "text": "Sets the border color." },
+	  "BREAK": { "usage": "ON BREAK CONT|GOSUB|STOP", "text": "Defines behavior for an interrupt break." },
+	  "CALL": { "usage": "CALL address[,parameter,...]", "text": "Calls a machine-code routine." },
+	  "CAT": { "usage": "CAT", "text": "Lists files on the current storage device." },
+	  "CHAIN": { "usage": 'CHAIN "file"', "text": "Loads and runs another BASIC program." },
+	  "CHAIN MERGE": { "usage": 'CHAIN MERGE "file"[,line][,DELETE range]', "text": "Loads and merges another BASIC program." },
+	  "CHR$": { "usage": "CHR$(number)", "text": "Returns the character for an ASCII code." },
+	  "CINT": { "usage": "CINT(number)", "text": "Converts a number to an integer." },
+	  "CLEAR": { "usage": "CLEAR", "text": "Clears variables and program state." },
+	  "CLEAR INPUT": { "usage": "CLEAR INPUT", "text": "Clears the keyboard input buffer." },
+	  "CLG": { "usage": "CLG [ink]", "text": "Clears the graphics window." },
+	  "CLOSEIN": { "usage": "CLOSEIN", "text": "Closes the input file stream." },
+	  "CLOSEOUT": { "usage": "CLOSEOUT", "text": "Closes the output file stream." },
+	  "CLS": { "usage": "CLS", "text": "Clears the screen." },
+	  "CONT": { "usage": "CONT", "text": "Continues after STOP or a breakpoint." },
+	  "COPYCHR$": { "usage": "COPYCHR$(#stream)", "text": "Copies the character at the current cursor position." },
+	  "COS": { "usage": "COS(number)", "text": "Returns the cosine of number in the current angle mode." },
+	  "CREAL": { "usage": "CREAL(number)", "text": "Converts or validates a real-number value." },
+	  "CURSOR": { "usage": "CURSOR [system][,user]", "text": "Controls the system and user cursor switches." },
+	  "DATA": { "usage": "DATA value[,value,...]", "text": "Defines values read by READ." },
+	  "DEC$": { "usage": "DEC$(number,format)", "text": "Formats a number as decimal text." },
+	  "DEF": { "usage": "DEF FNname(arguments)=expression", "text": "Defines a user function." },
+	  "DEF FN": { "usage": "DEF FNname(args)=expression", "text": "Defines a user function." },
+	  "DEFINT": { "usage": "DEFINT letter[-letter][,...]", "text": "Makes variables beginning with the listed letters integers." },
+	  "DEFREAL": { "usage": "DEFREAL letter[-letter][,...]", "text": "Makes variables beginning with the listed letters real numbers." },
+	  "DEFSTR": { "usage": "DEFSTR letter[-letter][,...]", "text": "Makes variables beginning with the listed letters strings." },
+	  "DEG": { "usage": "DEG", "text": "Makes trigonometric functions use degrees." },
+	  "DELETE": { "usage": "DELETE [first][-last]", "text": "Deletes BASIC program lines." },
+	  "DERR": { "usage": "DERR", "text": "Returns the last disk error code." },
+	  "DI": { "usage": "DI", "text": "Disables interrupts." },
+	  "DIM": { "usage": "DIM array(dim1[,dim2,...])", "text": "Declares an array." },
+	  "DRAW": { "usage": "DRAW x,y", "text": "Draws a line to a graphics position." },
+	  "DRAWR": { "usage": "DRAWR dx,dy[,ink[,mode]]", "text": "Draws a line relative to the graphics cursor." },
+	  "EDIT": { "usage": "EDIT line", "text": "Edits a program line." },
+	  "EI": { "usage": "EI", "text": "Enables interrupts." },
+	  "ELSE": { "usage": "IF expression THEN ... ELSE ...", "text": "Alternative part of an IF statement." },
+	  "END": { "usage": "END", "text": "Ends program execution." },
+	  "END IF": { "usage": "END IF", "text": "Ends a block IF." },
+	  "ENDIF": { "usage": "END IF", "text": "Ends a block IF." },
+	  "ENT": { "usage": "ENT envelope[,sections...]", "text": "Defines a tone envelope." },
+	  "ENV": { "usage": "ENV envelope[,sections...]", "text": "Defines a volume envelope." },
+	  "EOF": { "usage": "EOF", "text": "Tests whether the end of an input stream is reached." },
+	  "ERASE": { "usage": "ERASE array[,array,...]", "text": "Erases arrays." },
+	  "ERL": { "usage": "ERL", "text": "Returns the line number associated with the last error." },
+	  "ERR": { "usage": "ERR", "text": "Returns the last BASIC error code." },
+	  "ERROR": { "usage": "ERROR number", "text": "Raises a BASIC error." },
+	  "EVERY": { "usage": "EVERY time GOSUB line", "text": "Calls a subroutine at regular intervals." },
+	  "EVERY GOSUB": { "usage": "EVERY interval[,timer] GOSUB line", "text": "Repeatedly calls a subroutine at intervals." },
+	  "EXP": { "usage": "EXP(number)", "text": "Returns e raised to number." },
+	  "FILL": { "usage": "FILL ink", "text": "Flood-fills an enclosed graphics area." },
+	  "FIX": { "usage": "FIX(number)", "text": "Truncates a number toward zero." },
+	  "FN": { "usage": "FNname(args)", "text": "Calls a user-defined function." },
+	  "FOR": { "usage": "FOR variable=start TO end[ STEP step]", "text": "Starts a counted loop." },
+	  "FRAME": { "usage": "FRAME", "text": "Waits until the next screen frame." },
+	  "FRE": { "usage": "FRE(expression)", "text": "Returns the amount of available memory or string memory." },
+	  "GOSUB": { "usage": "GOSUB line", "text": "Calls a subroutine." },
+	  "GOTO": { "usage": "GOTO line", "text": "Continues execution at another line." },
+	  "GRAPHICS": { "usage": "GRAPHICS PEN ink[,mode] | GRAPHICS PAPER ink", "text": "Selects graphics pen or graphics paper settings." },
+	  "GRAPHICS PAPER": { "usage": "GRAPHICS PAPER ink", "text": "Sets the graphics paper color." },
+	  "GRAPHICS PEN": { "usage": "GRAPHICS PEN ink[,mode]", "text": "Sets the graphics pen." },
+	  "HEX$": { "usage": "HEX$(number[,width])", "text": "Converts a number to hexadecimal text." },
+	  "HIMEM": { "usage": "HIMEM", "text": "Returns the top of available BASIC memory." },
+	  "IF": { "usage": "IF expression THEN statement", "text": "Conditionally executes BASIC statements." },
+	  "INK": { "usage": "INK pen,color", "text": "Sets an ink to a palette color." },
+	  "INKEY": { "usage": "INKEY(key)", "text": "Tests a keyboard key." },
+	  "INKEY$": { "usage": "INKEY$", "text": "Returns the next character from the keyboard buffer." },
+	  "INP": { "usage": "INP(port)", "text": "Reads a byte from an I/O port." },
+	  "INPUT": { "usage": "INPUT [prompt;] variable[,variable,...]", "text": "Reads values entered by the user." },
+	  "INSTR": { "usage": "INSTR([start,]searched,searchedFor)", "text": "Returns the position of a string inside another string." },
+	  "INT": { "usage": "INT(number)", "text": "Returns the integer part of number." },
+	  "JOY": { "usage": "JOY(number)", "text": "Reads joystick state." },
+	  "KEY": { "usage": "KEY tokenNumber,string", "text": "Defines an expansion-key string." },
+	  "KEY DEF": { "usage": "KEY DEF key,repeat[,normal[,shifted[,control]]]", "text": "Defines keyboard repeat and key expansion behavior." },
+	  "LEFT$": { "usage": "LEFT$(string,length)", "text": "Returns characters from the left of a string." },
+	  "LEN": { "usage": "LEN(string)", "text": "Returns the length of a string." },
+	  "LET": { "usage": "LET variable=expression", "text": "Assigns a value to a variable." },
+	  "LINE": { "usage": "LINE INPUT [prompt;] variable", "text": "Reads a complete line of text." },
+	  "LINE INPUT": { "usage": "LINE INPUT [prompt;] variable", "text": "Reads a complete line of text." },
+	  "LIST": { "usage": "LIST [start][-end]", "text": "Lists the program." },
+	  "LOAD": { "usage": 'LOAD "file"', "text": "Loads a program or binary file." },
+	  "LOCATE": { "usage": "LOCATE x,y", "text": "Moves the text cursor." },
+	  "LOG": { "usage": "LOG(number)", "text": "Returns the natural logarithm of number." },
+	  "LOG10": { "usage": "LOG10(number)", "text": "Returns the base-10 logarithm of number." },
+	  "LOWER$": { "usage": "LOWER$(string)", "text": "Converts a string to lowercase." },
+	  "MASK": { "usage": "MASK [mask][,firstPoint]", "text": "Sets the graphics mask." },
+	  "MAX": { "usage": "MAX(number[,number,...])", "text": "Returns the greatest numeric or string argument." },
+	  "MEMORY": { "usage": "MEMORY address", "text": "Sets the top of available memory." },
+	  "MERGE": { "usage": 'MERGE "file"', "text": "Merges a BASIC program from a file." },
+	  "MID$": { "usage": "MID$(string,start[,length])", "text": "Returns a substring." },
+	  "MIN": { "usage": "MIN(number[,number,...])", "text": "Returns the least numeric or string argument." },
+	  "MOD": { "usage": "dividend MOD divisor", "text": "Returns the remainder of integer division." },
+	  "MODE": { "usage": "MODE number", "text": "Changes the screen mode." },
+	  "MOVE": { "usage": "MOVE x,y", "text": "Moves the graphics cursor." },
+	  "MOVER": { "usage": "MOVER dx,dy[,ink[,mode]]", "text": "Moves the graphics cursor by a relative offset." },
+	  "NEW": { "usage": "NEW", "text": "Clears the current BASIC program and variables." },
+	  "NEXT": { "usage": "NEXT [variable[,variable,...]]", "text": "Ends a FOR loop." },
+	  "NOT": { "usage": "NOT expression", "text": "Logical and bitwise NOT operator." },
+	  "ON": { "usage": "ON expression GOSUB/GOTO line[,line,...]", "text": "Dispatches execution according to an expression." },
+	  "ON BREAK CONT": { "usage": "ON BREAK CONT", "text": "Continues execution after an interrupt break." },
+	  "ON BREAK GOSUB": { "usage": "ON BREAK GOSUB line", "text": "Calls a subroutine after an interrupt break." },
+	  "ON BREAK STOP": { "usage": "ON BREAK STOP", "text": "Stops execution after an interrupt break." },
+	  "ON ERROR GOTO": { "usage": "ON ERROR GOTO line", "text": "Enables or disables BASIC error trapping." },
+	  "ON GOSUB": { "usage": "ON expression GOSUB line[,line,...]", "text": "Calls a subroutine selected by an expression." },
+	  "ON GOTO": { "usage": "ON expression GOTO line[,line,...]", "text": "Jumps to a line selected by an expression." },
+	  "ON SQ": { "usage": "ON SQ(channel) GOSUB line", "text": "Calls a subroutine when a sound queue becomes ready." },
+	  "OPENIN": { "usage": 'OPENIN "file"', "text": "Opens a file for input." },
+	  "OPENOUT": { "usage": 'OPENOUT "file"', "text": "Opens a file for output." },
+	  "OR": { "usage": "expression OR expression", "text": "Logical and bitwise OR operator." },
+	  "ORIGIN": { "usage": "ORIGIN x,y", "text": "Sets the graphics origin." },
+	  "OUT": { "usage": "OUT port,value", "text": "Writes a byte to an I/O port." },
+	  "PAPER": { "usage": "PAPER number", "text": "Sets the text background color." },
+	  "PEEK": { "usage": "PEEK(address)", "text": "Reads a byte from memory." },
+	  "PEN": { "usage": "PEN number", "text": "Sets the text foreground color." },
+	  "PI": { "usage": "PI", "text": "Returns the value of pi." },
+	  "PLOT": { "usage": "PLOT x,y[,pen]", "text": "Plots a graphics point." },
+	  "PLOTR": { "usage": "PLOTR dx,dy[,ink[,mode]]", "text": "Plots a point at an offset from the graphics cursor." },
+	  "POKE": { "usage": "POKE address,value", "text": "Writes a byte to memory." },
+	  "POS": { "usage": "POS(#stream)", "text": "Returns the current horizontal text position, starting at 1." },
+	  "PRINT": { "usage": "PRINT [expression][;,...]", "text": "Outputs text or values." },
+	  "RAD": { "usage": "RAD", "text": "Makes trigonometric functions use radians." },
+	  "RANDOMIZE": { "usage": "RANDOMIZE [seed]", "text": "Seeds the random number generator." },
+	  "READ": { "usage": "READ variable[,variable,...]", "text": "Reads values from DATA statements." },
+	  "RELEASE": { "usage": "RELEASE channels", "text": "Releases sound channels." },
+	  "REM": { "usage": "REM comment", "text": "Starts a comment to end of line." },
+	  "REMAIN": { "usage": "REMAIN(timer)", "text": "Returns the remaining time for a timer." },
+	  "RENUM": { "usage": "RENUM [new][,old][,increment]", "text": "Renumbers BASIC program lines." },
+	  "RESTORE": { "usage": "RESTORE [line]", "text": "Resets the DATA pointer." },
+	  "RESUME": { "usage": "RESUME [line]", "text": "Resumes execution after an error." },
+	  "RESUME NEXT": { "usage": "RESUME NEXT", "text": "Resumes at the statement following the error." },
+	  "RETURN": { "usage": "RETURN", "text": "Returns from a subroutine." },
+	  "RIGHT$": { "usage": "RIGHT$(string,length)", "text": "Returns characters from the right of a string." },
+	  "RND": { "usage": "RND[(number)]", "text": "Returns a random number." },
+	  "ROUND": { "usage": "ROUND(number[,decimals])", "text": "Rounds a number to a specified precision." },
+	  "RUN": { "usage": "RUN [line]", "text": "Starts the BASIC program." },
+	  "SAVE": { "usage": 'SAVE "file"', "text": "Saves a program or binary file." },
+	  "SGN": { "usage": "SGN(number)", "text": "Returns the sign of number." },
+	  "SIN": { "usage": "SIN(number)", "text": "Returns the sine of number." },
+	  "SOUND": { "usage": "SOUND channel,status,period[,duration,...]", "text": "Starts or stops a sound channel." },
+	  "SPACE$": { "usage": "SPACE$(number)", "text": "Returns a string containing spaces." },
+	  "SPC": { "usage": "SPC(number)", "text": "Outputs number spaces." },
+	  "SPEED": { "usage": "SPEED INK ink,repeat | SPEED KEY start,repeat | SPEED WRITE value", "text": "Controls ink, keyboard, or tape-write speed." },
+	  "SPEED INK": { "usage": "SPEED INK period1,period2", "text": "Sets border-ink switching speed." },
+	  "SPEED KEY": { "usage": "SPEED KEY start,repeat", "text": "Sets keyboard repeat timing." },
+	  "SPEED WRITE": { "usage": "SPEED WRITE value", "text": "Sets cassette write speed." },
+	  "SQ": { "usage": "SQ(channel)", "text": "Returns the state of a sound queue." },
+	  "SQR": { "usage": "SQR(number)", "text": "Returns the square root of number." },
+	  "STEP": { "usage": "FOR ... STEP increment", "text": "Sets a FOR loop increment." },
+	  "STOP": { "usage": "STOP", "text": "Stops program execution." },
+	  "STR$": { "usage": "STR$(number)", "text": "Converts a number to text." },
+	  "STRING$": { "usage": "STRING$(length,character)", "text": "Repeats a character to create a string." },
+	  "SWAP": { "usage": "SWAP variable,variable", "text": "Exchanges the values of two variables." },
+	  "SYMBOL": { "usage": "SYMBOL character,row[,row,...]", "text": "Defines a user character." },
+	  "SYMBOL AFTER": { "usage": "SYMBOL AFTER character", "text": "Selects the next available user character code." },
+	  "TAB": { "usage": "TAB(number)", "text": "Moves output to a tab position." },
+	  "TAG": { "usage": "TAG[#stream]", "text": "Sends text output to the graphics cursor." },
+	  "TAGOFF": { "usage": "TAGOFF[#stream]", "text": "Restores text output to the text cursor." },
+	  "TAN": { "usage": "TAN(number)", "text": "Returns the tangent of number." },
+	  "TEST": { "usage": "TEST(x,y)", "text": "Tests the graphics pen or mask at a position." },
+	  "TESTR": { "usage": "TESTR(dx,dy)", "text": "Tests graphics state at an offset from the cursor." },
+	  "THEN": { "usage": "IF expression THEN", "text": "Starts the IF result." },
+	  "TIME": { "usage": "TIME", "text": "Returns elapsed 1/300-second ticks." },
+	  "TO": { "usage": "FOR ... TO end", "text": "Defines a FOR loop end value." },
+	  "TROFF": { "usage": "TROFF", "text": "Disables trace mode." },
+	  "TRON": { "usage": "TRON", "text": "Enables trace mode." },
+	  "UNT": { "usage": "UNT(number)", "text": "Converts values above 32767 to signed 16-bit values in -32768..32767." },
+	  "UPPER$": { "usage": "UPPER$(string)", "text": "Converts a string to uppercase." },
+	  "USING": { "usage": "PRINT ... USING format[,;] expression", "text": "Formats PRINT output." },
+	  "VAL": { "usage": "VAL(string)", "text": "Converts a string to a number." },
+	  "VPOS": { "usage": "VPOS(#stream)", "text": "Returns the vertical text cursor position." },
+	  "WAIT": { "usage": "WAIT port,mask[,value]", "text": "Waits until an I/O port matches a condition." },
+	  "WEND": { "usage": "WEND", "text": "Ends a while loop." },
+	  "WHILE": { "usage": "WHILE expression", "text": "Starts a while loop." },
+	  "WHILE WEND": { "usage": "WHILE expression ... WEND", "text": "Repeats while a condition is true." },
+	  "WIDTH": { "usage": "WIDTH number", "text": "Sets the text line width." },
+	  "WINDOW": { "usage": "WINDOW x1,y1,x2,y2", "text": "Defines a text window." },
+	  "WINDOW SWAP": { "usage": "WINDOW SWAP stream1[,stream2]", "text": "Swaps text-window stream settings." },
+	  "WRITE": { "usage": "WRITE[#stream,] expression[,;...]", "text": "Writes values as quoted or separated text." },
+	  "XOR": { "usage": "expression XOR expression", "text": "Logical and bitwise exclusive-OR operator." },
+	  "XPOS": { "usage": "XPOS", "text": "Returns the graphics cursor x-position." },
+	  "YPOS": { "usage": "YPOS", "text": "Returns the graphics cursor y-position." },
+	  "ZONE": { "usage": "ZONE number", "text": "Sets the PRINT comma zone width." },
+	  "|A": { "usage": "|A", "text": "AMSDOS RSX command." },
+	  "|B": { "usage": "|B", "text": "AMSDOS RSX command." },
+	  "|BASIC": { "usage": "|BASIC", "text": "Resets to the BASIC prompt." },
+	  "|CPM": { "usage": "|CPM", "text": "Enters or selects CP/M mode." },
+	  "|DIR": { "usage": "|DIR[,mask]", "text": "Lists matching files." },
+	  "|DISC": { "usage": "|DISC", "text": "Selects the disc device." },
+	  "|DISC.IN": { "usage": "|DISC.IN", "text": "Selects disc input." },
+	  "|DISC.OUT": { "usage": "|DISC.OUT", "text": "Selects disc output." },
+	  "|DRIVE": { "usage": "|DRIVE drive", "text": "Selects a disc drive." },
+	  "|ERA": { "usage": "|ERA mask", "text": "Erases matching files." },
+	  "|MODE": { "usage": "|MODE mode", "text": "Changes the screen mode." },
+	  "|REN": { "usage": "|REN newName,oldName", "text": "Renames a file." },
+	  "|RENUM": { "usage": "|RENUM [new][,old][,increment]", "text": "Renumbers the current BASIC program." },
+	  "|TAPE": { "usage": "|TAPE", "text": "Selects the cassette device." },
+	  "|TAPE.IN": { "usage": "|TAPE.IN", "text": "Selects cassette input." },
+	  "|TAPE.OUT": { "usage": "|TAPE.OUT", "text": "Selects cassette output." },
+	  "|USER": { "usage": "|USER number", "text": "Selects a user area." }
+	};
+
+	const wordRegex = /\|[A-Za-z][A-Za-z0-9]*|[A-Za-z][A-Za-z0-9.]*\$?|\?/g;
+	function getBasicHoverTooltip(view, pos) {
+	  const line = view.state.doc.lineAt(pos);
+	  const offset = pos - line.from;
+	  const before = line.text.slice(0, offset);
+	  if ((before.match(/"/g) || []).length % 2 === 1) {
+	    return null;
+	  }
+	  const withoutStrings = line.text.replace(/"[^"]*"/g, (match) => " ".repeat(match.length));
+	  const beforeWithoutStrings = withoutStrings.slice(0, offset);
+	  if (beforeWithoutStrings.includes("'")) {
+	    return null;
+	  }
+	  const remMatch = /(^|[\s:])REM\b/i.exec(withoutStrings);
+	  const remStart = remMatch ? remMatch.index + remMatch[1].length : -1;
+	  if (remStart !== -1 && offset >= remStart + 3) {
+	    return null;
+	  }
+	  const words = [...line.text.matchAll(wordRegex)].map((match) => ({
+	    text: match[0],
+	    start: match.index,
+	    end: match.index + match[0].length
+	  })).flatMap((word) => {
+	    const prefix = /^(FN)(?=[A-Za-z])/i.exec(word.text);
+	    if (prefix) {
+	      return [
+	        { text: prefix[1], start: word.start, end: word.start + 2 },
+	        { text: word.text.slice(2), start: word.start + 2, end: word.end }
+	      ];
+	    }
+	    return [word];
+	  });
+	  const index = words.findIndex((word) => offset >= word.start && offset <= word.end);
+	  if (index < 0) {
+	    return null;
+	  }
+	  for (let len = 3; len >= 1; len -= 1) {
+	    for (let first = Math.max(0, index - len + 1); first <= index && first + len <= words.length; first += 1) {
+	      const group = words.slice(first, first + len);
+	      const adjacent = group.every((word, groupIndex) => groupIndex === 0 || /^\s+$/.test(line.text.slice(group[groupIndex - 1].end, word.start)));
+	      if (!adjacent) {
+	        continue;
+	      }
+	      const doc = keywordDocs[group.map((word) => word.text.toUpperCase()).join(" ")];
+	      if (!doc) {
+	        continue;
+	      }
+	      return {
+	        pos: line.from + group[0].start,
+	        end: line.from + group[group.length - 1].end,
+	        above: true,
+	        create() {
+	          const dom = document.createElement("div");
+	          dom.className = "cm-basic-tooltip";
+	          const usage = document.createElement("code");
+	          usage.textContent = doc.usage;
+	          const text = document.createElement("div");
+	          text.textContent = doc.text;
+	          dom.append(usage, text);
+	          return { dom };
+	        }
+	      };
+	    }
+	  }
+	  return null;
+	}
+	const basicHover = hoverTooltip(getBasicHoverTooltip);
+	function diagnosticToCodeMirror(view, diagnostic) {
+	  const length = view.state.doc.length;
+	  let from = 0;
+	  if (diagnostic.pos !== void 0) {
+	    from = Math.max(0, Math.min(diagnostic.pos, length));
+	  } else if (typeof diagnostic.line === "number") {
+	    const line = view.state.doc.line(Math.max(1, Math.min(diagnostic.line, view.state.doc.lines)));
+	    from = line.from;
+	  }
+	  const diagnosticLength = diagnostic.len ?? (diagnostic.value ? diagnostic.value.length : 1);
+	  const to = Math.max(from, Math.min(from + diagnosticLength, length));
+	  return [{
+	    from,
+	    to,
+	    severity: "error",
+	    message: diagnostic.shortMessage || diagnostic.message
+	  }];
 	}
 
 	const _View = class _View {
@@ -29921,6 +30390,8 @@
 	      this.areaEditors.set(ViewID.inputText, new Editor({
 	        parent: _View.getElementById1(ViewID.inputText),
 	        language: basicLanguage(),
+	        extensions: [basicHover],
+	        lint: true,
 	        onChange: () => void 0
 	      }));
 	      this.areaEditors.set(ViewID.outputText, new Editor({
@@ -29939,6 +30410,13 @@
 	    }
 	    editor.setOnChange(handler);
 	    return this;
+	  }
+	  setAreaDiagnostics(id, diagnostics) {
+	    this.areaEditors.get(id)?.setDiagnostics(diagnostics);
+	    return this;
+	  }
+	  getAreaEditor(id) {
+	    return this.areaEditors.get(id);
 	  }
 	  refreshAreaEditor(id) {
 	    this.areaEditors.get(id)?.refresh();
@@ -35219,13 +35697,22 @@
 	  onExecutionState(state) {
 	    this.executionControls.update(state);
 	  }
+	  clearDiagnostics() {
+	    this.view.setAreaDiagnostics(ViewID.inputText, []);
+	  }
 	  onDiagnostic(diagnostic) {
+	    this.clearDiagnostics();
+	    const editor = this.view.getAreaEditor(ViewID.inputText);
+	    if (editor) {
+	      this.view.setAreaDiagnostics(ViewID.inputText, diagnosticToCodeMirror(editor.getView(), diagnostic));
+	    }
 	    if (diagnostic.selectSource && diagnostic.pos !== void 0) {
 	      const length = diagnostic.len || (diagnostic.value !== void 0 ? String(diagnostic.value).length : 0);
 	      this.view.setAreaSelection(ViewID.inputText, diagnostic.pos, diagnostic.pos + length);
 	    }
 	  }
 	  onProgramEdited() {
+	    this.view.setAreaDiagnostics(ViewID.inputText, []);
 	    this.executionControls.programEdited();
 	  }
 	  getRenumOptions() {
@@ -37095,7 +37582,12 @@
 	      fileSave: this.fnFileSave,
 	      "new": this.fnNew,
 	      run: this.fnRun,
-	      parse: () => this.runtime.parseProgram(),
+	      parse: () => {
+	        const output = this.runtime.parseProgram();
+	        if (!output.error) {
+	          this.uiController.clearDiagnostics();
+	        }
+	      },
 	      parseRun: this.fnParseRun,
 	      reset: this.fnReset
 	    };
@@ -37217,6 +37709,11 @@
 	    if (model.getAllProperties().dragElements) {
 	      this.fnDragElementsActive(true);
 	    }
+	    this.view.setEditorChangeHandler(ViewID.inputText, (isProgrammatic) => {
+	      if (!isProgrammatic) {
+	        this.uiController.onProgramEdited();
+	      }
+	    });
 	    this.view.setEditorChangeHandler(ViewID.outputText, (isProgrammatic) => {
 	      if (!isProgrammatic) {
 	        this.setOutputText(this.view.getAreaValue(ViewID.outputText));
@@ -37844,10 +38341,13 @@
 	    return this.getOutputText();
 	  }
 	  fnParseAndStart(clearVariables, clearBeforeRun) {
-	    this.runtime.compileAndStartProgram({
+	    const output = this.runtime.compileAndStartProgram({
 	      clearVariables,
 	      clearBeforeRun
 	    });
+	    if (!output.error) {
+	      this.uiController.clearDiagnostics();
+	    }
 	  }
 	  fnPretty() {
 	    const input = this.getInputText(), keepWhiteSpace = this.view.getInputChecked(ViewID.prettySpaceInput), keepBrackets = this.view.getInputChecked(ViewID.prettyBracketsInput), keepColons = this.view.getInputChecked(ViewID.prettyColonsInput), output = this.prettyPrintBasic(input, keepWhiteSpace, keepBrackets, keepColons);

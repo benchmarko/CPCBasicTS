@@ -28,4 +28,13 @@ QUnit.module("BasicLanguage", function () {
 		assert.strictEqual(getStyleAt(source, source.lastIndexOf("PRINT")), "keyword");
 		assert.strictEqual(getStyleAt(source, source.indexOf("FIRE")), "string");
 	});
+
+	QUnit.test("keywords, comments, strings, numbers and RSX commands are styled", function (assert) {
+		const source = '10 PRINT "HELLO"; 42; |BASIC: REM ignored';
+		assert.strictEqual(getStyleAt(source, source.indexOf("PRINT")), "keyword");
+		assert.strictEqual(getStyleAt(source, source.indexOf("HELLO")), "string");
+		assert.strictEqual(getStyleAt(source, source.indexOf("42")), "number");
+		assert.strictEqual(getStyleAt(source, source.indexOf("|BASIC")), "keyword");
+		assert.strictEqual(getStyleAt(source, source.indexOf("ignored")), "comment");
+	});
 });

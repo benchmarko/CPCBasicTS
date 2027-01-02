@@ -80,4 +80,22 @@ QUnit.module("Browser Controller adapter", function () {
 			["loop"]
 		]);
 	});
+
+	QUnit.test("successful Check clears previous diagnostics", function (assert) {
+		const { controller, events } = createBrowserController();
+		const uiController = {
+			clearDiagnostics: () => { events.push(["diagnostics", "clear"]); }
+		};
+		Object.assign(controller as unknown as Record<string, unknown>, {
+			uiController,
+			runtime: {
+				compileAndStartProgram: () => ({ text: "compiled", error: undefined })
+			}
+		});
+		const fnParseAndStart = (controller as unknown as {
+			fnParseAndStart: (clearVariables: boolean, clearBeforeRun: boolean) => void
+		}).fnParseAndStart;
+		fnParseAndStart.call(controller, true, true);
+		assert.deepEqual(events, [["diagnostics", "clear"]]);
+	});
 });

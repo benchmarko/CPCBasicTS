@@ -29,6 +29,17 @@ font-family: monospace;
 	box-sizing: border-box;
 }
 
+.cm-basic-tooltip {
+	padding: 4px 8px;
+	max-width: 400px;
+}
+
+.cm-basic-tooltip code {
+	display: block;
+	font-weight: bold;
+	margin-bottom: 2px;
+}
+
 .vertFlexBox {
 	float: left;
 	padding: 2px;
